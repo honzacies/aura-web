@@ -1,5 +1,8 @@
 import { SeshManager, SoundCloudCli } from "../index.js";
 import { createHandler, defineTool, ui } from "./sdk/tool-suite.js";
+import { HeroHeroHealth, SoundCloudHealth, YouTubeHealth } from "./ServiceHealth.js";
+import { HeroHeroIcon, SoundCloudIcon, YouTubeIcon } from "./ServiceIcons.js";
+import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
 
 /**
  * Panel aury v Tool Suite.
@@ -15,13 +18,43 @@ export const AuraTool = defineTool({
     title: "aura",
     sections: [
         {
+            title: "Služby",
+            items: [
+                ui.tiles(() => {
+                    const poToken = PeekYouTubeSession()?.poToken;
+                    return [
+                        {
+                            title: "SoundCloud",
+                            icon: SoundCloudIcon,
+                            status: SoundCloudHealth(),
+                            rows: [
+                                { label: "Zvolený client", value: SoundCloudCli.Instance.kind ?? "—" },
+                                { label: "ClientId", value: SoundCloudCli.Instance.id ?? "—" },
+                            ],
+                        },
+                        {
+                            title: "HeroHero",
+                            icon: HeroHeroIcon,
+                            status: HeroHeroHealth(),
+                            rows: [],
+                        },
+                        {
+                            title: "YouTube",
+                            icon: YouTubeIcon,
+                            status: YouTubeHealth(),
+                            rows: [
+                                { label: "PoToken", value: poToken ? `${poToken.slice(0, 20)}…` : "nemám" },
+                            ],
+                        },
+                    ];
+                }),
+            ],
+        },
+        {
             title: "Kontroly",
             items: [
                 ui.stat("Invite brána", () => Present("AURA_ACCESS_KEY")),
                 ui.stat("Živých sigů", () => SeshManager.count()),
-                ui.stat("SoundCloud client_id", () => SoundCloudCli.Instance.id ? "získané" : "zatím ne"),
-                ui.stat("YouTube PO token", () => Present("YT_SESSION_SERVER")),
-                ui.stat("HeroHero cookie", () => Present("HEROHERO_COOKIE")),
                 ui.button({
                     label: "Obnovit SoundCloud client_id",
                     run: async () => {

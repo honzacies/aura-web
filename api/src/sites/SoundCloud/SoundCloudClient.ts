@@ -4,7 +4,9 @@ const MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleW
 
 interface Instance {
     version?: string | undefined,
-    id?: string | undefined
+    id?: string | undefined,
+    /** odkud je `id` - ukazuje se v panelu Tool Suite */
+    kind?: "web" | "mobile_safari" | undefined
 }
 
 /**
@@ -86,7 +88,7 @@ export class SoundCloud {
             }
         }
 
-        this.Instance = { version, id: clientId };
+        this.Instance = { version, id: clientId, kind: "web" };
         return clientId;
     }
 
@@ -98,7 +100,7 @@ export class SoundCloud {
         const html = await Upstream('https://m.soundcloud.com/', { headers: { 'user-agent': MOBILE_UA } })
             .then(r => r.text()).catch(() => null);
         const clientId = html?.match(/"clientId"\s*:\s*"([A-Za-z0-9]{32})"/)?.[1];
-        this.Instance = { id: clientId };
+        this.Instance = { id: clientId, kind: "mobile_safari" };
         return clientId;
     }
 

@@ -50,6 +50,11 @@ async function Fetch(): Promise<YouTubeSession | null> {
     return { poToken, visitorData };
 }
 
+/** Poslední získaná session bez dotazu na server (panel v Tool Suite). */
+export function PeekYouTubeSession(): YouTubeSession | null {
+    return cached?.session ?? null;
+}
+
 /** Vrací `null`, když server není nastavený nebo neodpověděl. */
 export function GetYouTubeSession(): Promise<YouTubeSession | null> {
     if (cached && Date.now() - cached.at < RELOAD_INTERVAL_MS) {

@@ -92,6 +92,10 @@ export class HeroHero {
 
         // Chybová odpověď má `data: null` - bez guardu by se sáhlo na undefined.
         if (Array.isArray(json.errors) && json.errors.length > 0) {
+            // neexistující post = chyba s vnořeným 404, ne `post: null`
+            if (json.errors.some((e: any) => e?.extensions?.response?.status === 404)) {
+                return "herohero_post_not_found";
+            }
             console.error("HeroHero GraphQL errors:", JSON.stringify(json.errors));
             return "herohero_graphql_error";
         }

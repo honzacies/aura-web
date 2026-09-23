@@ -1,9 +1,5 @@
-// Tool Suite SDK — jeden soubor bez závislostí, kopíruje se do projektu.
-//
-// POZOR, drobná odchylka od originálu v tool suite: aura má
-// `exactOptionalPropertyTypes: true`, takže tři volitelné vlastnosti musely
-// dostat `| undefined` a dispatch akce guard na `undefined` index. Při
-// přetažení novější verze SDK je potřeba to zopakovat, jinak typecheck spadne.
+// Tool Suite SDK — jeden soubor bez závislostí, kopíruje se do projektu beze
+// změn (drží se i `exactOptionalPropertyTypes: true`, proto `| undefined`).
 //
 // SERVEROVÝ kód: importuje node:crypto a čte tajný klíč z env. Do prohlížeče
 // se nikdy dostat nesmí (build by na node:crypto spadl a klíč není NEXT_PUBLIC).
@@ -43,6 +39,25 @@ export function DeriveKey(masterSecret: string, slug: string): string {
 
 export type Level = "info" | "warn" | "error";
 type Cell = string | number;
+
+// Ikona jako data, ne SVG markup: renderer z toho postaví <svg> sám a barvy
+// pustí jen jako #hex, takže ani ikona nedovolí propašovat HTML.
+// `fill: "gradient"` = přechod z `gradient`, `background` = čtverec pod ikonou
+// (1 barva, nebo 2 = přechod).
+export interface WireIcon {
+  viewBox: string;
+  paths: { d: string; fill?: string | undefined }[];
+  gradient?: [string, string] | undefined;
+  background?: string[] | undefined;
+}
+
+export interface WireTile {
+  title: string;
+  icon?: WireIcon | undefined;
+  /** ok = funguje, error = nefunguje, unknown = zatím nezjištěno */
+  status: "ok" | "error" | "unknown";
+  rows: { label: string; value: Cell }[];
+}
 type Lazy<T> = T | (() => T | Promise<T>);
 
 // Co vidí Tool Suite: vyhodnocené, bez funkcí. Renderer zná jen tyhle typy —
@@ -55,6 +70,7 @@ export type WireItem =
   | { type: "secret"; label: string; env: string; isSet?: boolean }
   | { type: "button"; label: string; id: string; confirm?: boolean | undefined }
   | { type: "table"; columns: string[]; rows: Cell[][] }
+  | { type: "tiles"; tiles: WireTile[] }
   | {
       type: "events";
       limit: number;
@@ -69,9 +85,10 @@ export interface WirePanel {
 
 // Co píšeš v projektu: hodnoty smí být funkce, tlačítko má `run`.
 export type Item =
-  | Exclude<WireItem, { type: "stat" | "table" | "button" }>
+  | Exclude<WireItem, { type: "stat" | "table" | "button" | "tiles" }>
   | { type: "stat"; label: string; value: Lazy<Cell> }
   | { type: "table"; columns: string[]; rows: Lazy<Cell[][]> }
+  | { type: "tiles"; tiles: Lazy<WireTile[]> }
   | {
       type: "button";
       label: string;
@@ -80,7 +97,7 @@ export type Item =
     };
 
 export interface Tool {
-  title?: string;
+  title?: string | undefined;
   // Vlastní proměnné do textů jako {pingsToday}; vestavěné ({serverPort},
   // {usageRam}, {usageCpu}, {status}, {serviceName}, {domain}) mají přednost.
   vars?: Record<string, Lazy<Cell>>;
@@ -117,6 +134,8 @@ export const ui = {
     columns,
     rows,
   }),
+  // Dlaždice vedle sebe (např. stav integrací); sekce s nimi jde přes celou šířku.
+  tiles: (tiles: Lazy<WireTile[]>): Item => ({ type: "tiles", tiles }),
   events: (limit = 10): Item => ({ type: "events", limit }),
 };
 
@@ -129,6 +148,8 @@ async function ToWire(item: Item, id: string): Promise<WireItem> {
       return { ...item, value: await Resolve(item.value) };
     if (item.type === "table")
       return { ...item, rows: await Resolve(item.rows) };
+    if (item.type === "tiles")
+      return { ...item, tiles: await Resolve(item.tiles) };
     if (item.type === "button")
       return { type: "button", label: item.label, confirm: item.confirm, id };
     return item;
@@ -192,7 +213,10 @@ export function createHandler(tool: Tool, key = process.env.TOOL_SUITE_KEY) {
 
       if (body.op === "action") {
         const [si, ii] = String(body.id).split(".").map(Number);
-        const item = si === undefined || ii === undefined ? undefined : tool.sections[si]?.items[ii];
+        const item =
+          si === undefined || ii === undefined
+            ? undefined
+            : tool.sections[si]?.items[ii];
         if (item?.type !== "button")
           return Response.json({ ok: false, error: "Neznámá akce." });
         try {
