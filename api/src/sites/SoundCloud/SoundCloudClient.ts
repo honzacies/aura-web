@@ -32,14 +32,28 @@ export class SoundCloud {
         this.Instance = {}
     }
 
-    /** entry point */
+    /**
+     * entry point - při chybě vrací kód (bez `err.`), podle kterého web
+     * pozná, jestli je problém v odkazu, nebo na straně SoundCloudu.
+     */
     async requestStartDownloadTransaction(url: string) {
         if (!this.Instance.id) await this.getClientId();
         if (!this.Instance.id) { return "soundcloud_broken_instance" }
 
-        const data = await this.resolve(url);
-        if (!data) { return "soundcloud_invalid_content_url" }
-        return data;
+        let res = await this.resolve(url);
+        // client_id mohl vypršet - jednou zkusit čerstvý, teprve pak hlásit výpadek
+        if (res?.status === 401 || res?.status === 403) {
+            this.Instance = {};
+            await this.getClientId();
+            if (!this.Instance.id) { return "soundcloud_broken_instance" }
+            res = await this.resolve(url);
+        }
+
+        if (!res) return "soundcloud_unavailable";
+        if (res.status === 401 || res.status === 403) return "soundcloud_unauthorized";
+        if (res.status === 404) return "soundcloud_invalid_content_url";
+        if (!res.ok) return "soundcloud_unavailable";
+        return res.json().catch(() => "soundcloud_unavailable");
     }
 
     async getClientId(): Promise<string | undefined> {
@@ -71,12 +85,12 @@ export class SoundCloud {
         return clientId;
     }
 
-    /** resolves the track/playlist */
-    private async resolve(url: string) {
+    /** resolves the track/playlist; null = SoundCloud neodpověděl (síť, timeout) */
+    private async resolve(url: string): Promise<Response | null> {
         if (!this.Instance.id) return null;
         const u = new URL("https://api-v2.soundcloud.com/resolve");
         u.searchParams.set("url", url);
         u.searchParams.set("client_id", this.Instance.id);
-        return Upstream(u).then(r => r.json()).catch(() => null);
+        return Upstream(u).catch(() => null);
     }
 }

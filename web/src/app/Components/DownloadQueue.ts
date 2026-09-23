@@ -35,6 +35,8 @@ export interface QueueItem {
     tracks: QueueTrack[];
     /** 0-1, známé jen u remuxu. */
     ratio: number | null;
+    /** B/s za poslední ~3 s stahování, null než je z čeho počítat. */
+    speed: number | null;
     error: string | null;
 }
 
@@ -51,6 +53,25 @@ let items: QueueItem[] = EMPTY;
 const listeners = new Set<() => void>();
 /** Mimo `items`, ať stav fronty zůstane čistá data. */
 const controllers = new Map<string, AbortController>();
+
+/**
+ * Rychlost jako rozdíl bajtů přes klouzavé okno - okamžitá hodnota mezi
+ * dvěma kusy dat by skákala (chunk dorazí najednou, mezi HLS segmenty pauza).
+ */
+const SPEED_WINDOW_MS = 3000;
+const speedSamples = new Map<string, Array<{ at: number; bytes: number }>>();
+
+function MeasureSpeed(id: string, bytes: number): number | null {
+    const now = performance.now();
+    const samples = speedSamples.get(id) ?? [];
+    samples.push({ at: now, bytes });
+    // nejstarší vzorek nechat těsně za oknem, ať okno pokrývá celé 3 s
+    while (samples.length > 2 && now - samples[1].at > SPEED_WINDOW_MS) samples.shift();
+    speedSamples.set(id, samples);
+    const first = samples[0];
+    const elapsed = now - first.at;
+    return elapsed >= 500 ? (bytes - first.bytes) / elapsed * 1000 : null;
+}
 
 function Emit() {
     for (const listener of listeners) listener();
@@ -113,7 +134,7 @@ export async function RunQueued(
     controllers.set(id, controller);
 
     items = [{
-        id, title, source, phase: "waiting", bytes: 0, ratio: null, error: null,
+        id, title, source, phase: "waiting", bytes: 0, ratio: null, speed: null, error: null,
         tracks: tracks.map(track => ({ ...track, bytes: 0, isDone: false })),
     }, ...items];
     Emit();
@@ -122,7 +143,8 @@ export async function RunQueued(
         report: update => Update(id, () => update),
         progress: (kind, bytes, isDone = false) => Update(id, item => {
             const next = item.tracks.map(track => track.kind === kind ? { ...track, bytes, isDone: isDone || track.isDone } : track);
-            return { tracks: next, bytes: next.reduce((sum, track) => sum + track.bytes, 0) };
+            const total = next.reduce((sum, track) => sum + track.bytes, 0);
+            return { tracks: next, bytes: total, speed: MeasureSpeed(id, total) };
         }),
         signal: controller.signal,
     };
@@ -139,5 +161,6 @@ export async function RunQueued(
         }
     } finally {
         controllers.delete(id);
+        speedSamples.delete(id);
     }
 }

@@ -50,7 +50,7 @@ function StatusText(item: QueueItem): string {
     const estimate = TotalEstimate(item.tracks);
     switch (item.phase) {
         case "waiting": return "preparing…";
-        case "downloading": return `downloading… ${FormatSize(item.bytes)}${estimate ? ` of ~${FormatSize(estimate)}` : ""}`;
+        case "downloading": return `downloading… ${FormatSize(item.bytes)}${estimate ? ` of ~${FormatSize(estimate)}` : ""}${item.speed ? ` (${FormatSize(item.speed)}/s)` : ""}`;
         case "remuxing": return `remuxing… ${Math.round((item.ratio ?? 0) * 100)} %`;
         case "saving": return "saving file…";
         case "done": return `saved · ${FormatSize(item.bytes)}`;
