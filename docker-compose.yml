@@ -3,8 +3,10 @@
 services:
   web:
     build: ./web
+    environment:
+      PORT: ${AURA_PORT:-6102}
     ports:
-      - "127.0.0.1:${AURA_PORT:-6102}:3000"
+      - "127.0.0.1:${AURA_PORT:-6102}:${AURA_PORT:-6102}"
     depends_on: [api]
     restart: unless-stopped
   api:
