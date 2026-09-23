@@ -1,0 +1,15 @@
+# Ven jde jen web (Tool Suite bere port z prvního publikovaného), API je
+# dostupné jen uvnitř compose sítě přes Next rewrites.
+services:
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:${AURA_PORT:-6102}:3000"
+    depends_on: [api]
+    restart: unless-stopped
+  api:
+    build: ./api
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

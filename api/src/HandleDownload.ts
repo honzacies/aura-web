@@ -1,0 +1,48 @@
+import { FastifyReply, FastifyRequest } from "fastify";
+import { ValidateURL } from "./utils/ValidateURL.js";
+import { FetchMetadataBasedOffContentType } from "./utils/FetchMetadataBasedOffContentType.js";
+import { RejectIfUnauthorized } from "./utils/AccessKey.js";
+import { ResolveSoundCloudShortlink } from "./sites/SoundCloud/SoundCloudClient.js";
+
+/** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
+interface DownloadRequest {
+    mode: "auto" | "video" | "audio",
+    url: string,
+    accessKey?: string,
+}
+
+export default async function HandleDownload(request: FastifyRequest, reply: FastifyReply) {
+    const body = request.body as DownloadRequest;
+    console.log(body.mode, body.url)
+
+    let url = body.url
+    let contentType = ValidateURL(url)
+
+    // Shortlink nese typ až v cíli přesměrování. Cíl se validuje znovu, ať
+    // přesměrování nevede mimo podporované domény ani na další shortlink.
+    if (contentType === 'SoundCloudShortlink') {
+        const resolved = await ResolveSoundCloudShortlink(url)
+        contentType = resolved ? ValidateURL(resolved) : 'unknown'
+        if (contentType === 'SoundCloudShortlink') contentType = 'unknown'
+        url = resolved ?? url
+    }
+
+    if (contentType === 'err.invalid_url_scheme') return reply.code(400).send({ err: 'error.invalid_dl_req', msg: "Server received invalid URL." })
+    if (contentType === 'unknown') return reply.code(400).send({ err: 'error.unknown_content', msg: "Server couldn't identify the content." })
+
+    // Kontrola musí proběhnout dřív, než se sáhne na cizí API, ať se nedá
+    // zjišťovat ani existence postu.
+    const rejected = RejectIfUnauthorized(contentType, request, reply)
+    if (rejected) return rejected
+
+    const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url)
+
+    if (err || !res || !key) {
+        return reply.code(err === 'err.herohero_post_not_found' ? 404 : 502).send({
+            err: err ?? 'error.extraction_failed',
+            msg: "Server couldn't extract the content.",
+        })
+    }
+
+    return reply.code(200).send({ identifiedContentType: contentType, response: res, sig: key })
+}

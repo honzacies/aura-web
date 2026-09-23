@@ -1,0 +1,82 @@
+import { Upstream } from "../../utils/Upstream.js";
+
+interface Instance {
+    version?: string | undefined,
+    id?: string | undefined
+}
+
+/**
+ * on.soundcloud.com/<id> -> https://soundcloud.com/<artist>/<track>
+ *
+ * Redirect se NEnásleduje (`manual`) - zajímá nás jen Location, ne obsah
+ * cílové stránky. Volající musí výsledek znovu prohnat ValidateURL: cíl
+ * přesměrování neřídíme my, takže nesmí vést mimo soundcloud.com.
+ */
+export async function ResolveSoundCloudShortlink(url: string): Promise<string | null> {
+    const res = await Upstream(url, { method: "GET", redirect: "manual" }).catch(() => null);
+    const location = res?.headers.get("Location");
+    await res?.body?.cancel().catch(() => { });
+    if (!location) return null;
+
+    try {
+        return new URL(location, url).toString();
+    } catch {
+        return null;
+    }
+}
+
+export class SoundCloud {
+    public Instance: Instance
+
+    constructor() {
+        this.Instance = {}
+    }
+
+    /** entry point */
+    async requestStartDownloadTransaction(url: string) {
+        if (!this.Instance.id) await this.getClientId();
+        if (!this.Instance.id) { return "soundcloud_broken_instance" }
+
+        const data = await this.resolve(url);
+        if (!data) { return "soundcloud_invalid_content_url" }
+        return data;
+    }
+
+    async getClientId(): Promise<string | undefined> {
+        const html = await Upstream('https://soundcloud.com/').then(r => r.text()).catch(() => null);
+        if (!html) return;
+
+        const version = html.match(/window\.__sc_version="([0-9]{10})"/)?.[1];
+
+        // cache hit — máme id pro stejnou verzi
+        if (version && this.Instance.version === version && this.Instance.id) {
+            return this.Instance.id;
+        }
+
+        // 1) inline hydratable apiClient
+        let clientId = html.match(/"hydratable"\s*:\s*"apiClient"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([^"]+)"/)?.[1];
+
+        // 2) fallback: prohledej a-v2 skripty na client_id
+        if (!clientId) {
+            const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
+            for (const [, url] of scripts) {
+                if (!url?.startsWith('https://a-v2.sndcdn.com/')) continue;
+                const js = await Upstream(url).then(r => r.text()).catch(() => null);
+                const id = js?.match(/client_id:"([A-Za-z0-9]{32})"/)?.[1];
+                if (id) { clientId = id; break; }
+            }
+        }
+
+        this.Instance = { version, id: clientId };
+        return clientId;
+    }
+
+    /** resolves the track/playlist */
+    private async resolve(url: string) {
+        if (!this.Instance.id) return null;
+        const u = new URL("https://api-v2.soundcloud.com/resolve");
+        u.searchParams.set("url", url);
+        u.searchParams.set("client_id", this.Instance.id);
+        return Upstream(u).then(r => r.json()).catch(() => null);
+    }
+}

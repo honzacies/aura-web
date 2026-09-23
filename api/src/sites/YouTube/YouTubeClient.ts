@@ -1,0 +1,190 @@
+import { Innertube } from "youtubei.js";
+import { Upstream } from "../../utils/Upstream.js";
+import { GetYouTubeSession } from "./YouTubeSession.js";
+
+/**
+ * YouTube přes Innertube (interní API jejich aplikací), stejně jako cobalt.
+ *
+ * Klient IOS vrací odkazy bez podpisové šifry, takže není potřeba stahovat
+ * a spouštět jejich player JS (cobalt na to má isolated-vm).
+ *
+ * Vracíme obě cesty a extraktor si vybere:
+ *  - `hls_manifest_url` - preferovaný, bez bajtového stropu, ale má ho jen
+ *    část videí (60fps 4K, staré nahrávky a spousta dalších ho nemají).
+ *  - `adaptive_formats` - má je prakticky každé video, jenže googlevideo z nich
+ *    bez PO tokenu vydá ~16 MB a pak 403. Ověřeno 2026-09-22: strop neobejdou
+ *    menší bloky, `&range=` v URL ani čerstvá Innertube session. Zvedne ho
+ *    jedině PO token z YT_SESSION_SERVER (viz YouTubeSession.ts).
+ *
+ * Pozn.: URL jsou vázané na IP, která si je vyžádala - funguje to jen proto,
+ * že data tahá tenhle server, ne prohlížeč.
+ */
+
+export type YouTubeError =
+    | "youtube_unavailable"
+    | "youtube_private"
+    | "youtube_age_restricted"
+    | "youtube_region_locked"
+    | "youtube_live"
+    | "youtube_bot_check"
+    | "youtube_rate_limited"
+    | "youtube_no_streams"
+    | "youtube_api_error";
+
+/** Session Innertube (visitor data, klíče) - založí se jednou a sdílí. */
+let innertube: Promise<Innertube> | null = null;
+
+function GetInnertube(): Promise<Innertube> {
+    innertube ??= GetYouTubeSession()
+        .then(session => Innertube.create({
+            retrieve_player: false,
+            fetch: (input, init) => Upstream(input, init),
+            // Bez PO tokenu platí na adaptivních formátech ~16MB strop.
+            ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
+        }))
+        .catch(err => {
+            // Při neúspěchu zkusit příště znovu, ne si napořád pamatovat chybu
+            innertube = null;
+            throw err;
+        });
+    return innertube;
+}
+
+/** watch?v=<id>, youtu.be/<id>, /shorts/<id> -> <id> */
+export function ExtractVideoId(url: string): string | null {
+    try {
+        const parsed = new URL(url);
+        const segments = parsed.pathname.split("/").filter(Boolean);
+        const id = parsed.hostname.endsWith("youtu.be")
+            ? segments[0]
+            : segments[0] === "shorts" ? segments[1] : parsed.searchParams.get("v");
+        // ID videa je vždy 11 znaků z base64url abecedy
+        return id && /^[\w-]{11}$/.test(id) ? id : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Důvod nepřehratelnosti -> náš chybový kód. Texty jsou z cobaltu (youtube.js). */
+function PlayabilityError(playability: any): YouTubeError {
+    const reason: string = playability?.reason ?? "";
+    const screenReason: string = playability?.error_screen?.reason?.text ?? "";
+    const subreason: string = playability?.error_screen?.subreason?.text ?? "";
+
+    if (reason.endsWith("bot")) return "youtube_bot_check";
+    if (playability?.status === "AGE_VERIFICATION_REQUIRED" || reason.endsWith("age") || reason.endsWith("inappropriate for some users.")) return "youtube_age_restricted";
+    if (screenReason === "Private video" || reason === "This video is private") return "youtube_private";
+    if (reason.endsWith("request limit.")) return "youtube_rate_limited";
+    if (subreason.endsWith("in your country")) return "youtube_region_locked";
+    return "youtube_unavailable";
+}
+
+export interface YouTubeFormat {
+    url: string;
+    size: number;
+    mimeType: string;
+    codec: string;
+    height: number | null;
+    bitrate: number;
+}
+
+export interface YouTubeVideoInfo {
+    id: string;
+    title: string;
+    author: string;
+    channelId: string | null;
+    duration: number | null;
+    viewCount: number | null;
+    description: string | null;
+    thumbnail: string | null;
+    /** Když ho video má, je to lepší cesta - nemá bajtový strop (viz níž). */
+    hlsManifestUrl: string | null;
+    video: YouTubeFormat[];
+    audio: YouTubeFormat[];
+}
+
+/** `video/mp4; codecs="avc1.640028"` -> `h264` */
+function CodecName(mimeType: string): string {
+    const codec = mimeType.match(/codecs="([^".]+)/)?.[1] ?? "";
+    if (codec.startsWith("avc1")) return "h264";
+    if (codec.startsWith("av01")) return "av1";
+    if (codec.startsWith("vp09") || codec.startsWith("vp9")) return "vp9";
+    return codec || "unknown";
+}
+
+function ToFormat(raw: any): YouTubeFormat | null {
+    // Bez URL by formát potřeboval dešifrování přes player JS; IOS klient
+    // je vrací podepsané, takže tenhle případ jen přeskočíme.
+    if (!raw?.url || !raw?.content_length) return null;
+
+    return {
+        url: raw.url,
+        size: Number(raw.content_length),
+        mimeType: String(raw.mime_type ?? ""),
+        codec: CodecName(String(raw.mime_type ?? "")),
+        height: raw.height ?? null,
+        bitrate: raw.bitrate ?? 0,
+    };
+}
+
+export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | YouTubeError> {
+    let info;
+    try {
+        const yt = await GetInnertube();
+        info = await yt.getBasicInfo(videoId, { client: "IOS" });
+    } catch (err: any) {
+        console.error("YouTube: getBasicInfo selhal:", err?.message ?? err);
+        if (err?.message === "This video is unavailable") return "youtube_unavailable";
+        return "youtube_api_error";
+    }
+
+    if (info.playability_status?.status !== "OK") return PlayabilityError(info.playability_status);
+
+    const basic = info.basic_info;
+    if (basic.is_live) return "youtube_live";
+    // YouTube občas místo videa vrátí „Video Not Available" stub s jiným ID
+    if (basic.id !== videoId) return "youtube_unavailable";
+
+    // Adaptivní formáty, ne HLS: manifest má jen část videí, kdežto adaptive_formats
+    // prakticky všechna. Stahují se po blocích, viz ChunkedStream.
+    const formats = (info.streaming_data?.adaptive_formats ?? [])
+        .map(ToFormat)
+        .filter((f): f is YouTubeFormat => f !== null);
+
+    // Stejná výška i kodek se někdy vrací víckrát (různý fps/bitrate). Klient
+    // vybírá podle `<výška>p-<kodek>`, takže duplicity by byly nedosažitelné -
+    // necháváme z každé dvojice tu s nejvyšším bitrate.
+    const video = [...new Map(
+        formats
+            .filter(f => f.mimeType.startsWith("video/"))
+            .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || b.bitrate - a.bitrate)
+            .map(f => [`${f.height}p-${f.codec}`, f] as const),
+    ).values()];
+    const audio = formats
+        .filter(f => f.mimeType.startsWith("audio/"))
+        .sort((a, b) => b.bitrate - a.bitrate);
+
+    const hlsManifestUrl = info.streaming_data?.hls_manifest_url ?? null;
+    if (video.length === 0 && !hlsManifestUrl) return "youtube_no_streams";
+
+    // Největší náhled; maxresdefault existuje jen u části videí, proto ne natvrdo
+    const thumbnail = [...(basic.thumbnail ?? [])].sort((a, b) => b.width - a.width)[0]?.url ?? null;
+
+    return {
+        id: videoId,
+        title: basic.title?.trim() ?? videoId,
+        author: basic.author?.replace("- Topic", "").trim() ?? "",
+        channelId: basic.channel_id ?? null,
+        duration: basic.duration ?? null,
+        viewCount: basic.view_count ?? null,
+        description: basic.short_description ?? null,
+        thumbnail,
+        hlsManifestUrl,
+        video,
+        audio,
+    };
+}
+
+export function IsYouTubeError(value: unknown): value is YouTubeError {
+    return typeof value === "string" && value.startsWith("youtube_");
+}

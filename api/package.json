@@ -1,0 +1,29 @@
+{
+  "name": "aura-api",
+  "version": "1.0.0",
+  "description": "A API for aura - the fastest, simplest & advanced downloader.",
+  "homepage": "https://github.com/honzacies/aura-api#readme",
+  "bugs": {
+    "url": "https://github.com/honzacies/aura-api/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/honzacies/aura-api.git"
+  },
+  "license": "ISC",
+  "author": "honzacies",
+  "type": "module",
+  "main": "index.ts",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.0",
+    "fastify": "^5.12.4",
+    "typescript": "^7.0.2",
+    "youtubei.js": "17.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.2"
+  }
+}

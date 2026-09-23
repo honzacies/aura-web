@@ -1,0 +1,96 @@
+"use client";
+
+import { Avatar } from "@heroui/react";
+import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
+import { FormatTime } from "../MediaControls";
+import { useCoverGradient } from "../useCoverGradient";
+
+export interface YouTubeVideoData {
+    id: string;
+    title: string;
+    author: string;
+    channelId: string | null;
+    duration: number | null;
+    viewCount: number | null;
+    description: string | null;
+    thumbnail: string | null;
+}
+
+export interface YouTubeResponse {
+    video: YouTubeVideoData;
+    stream: HlsStream;
+}
+
+/** 1818777098 -> „1.8B" */
+const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+export default function YouTubeVideo({ json, sig }: { json: YouTubeResponse; sig: string }) {
+    const { video, stream } = json;
+    const thumbnail = video.thumbnail ?? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`;
+    const { imgRef, gradientCSS } = useCoverGradient(thumbnail);
+
+    const meta = [
+        video.viewCount !== null ? `${compactNumber.format(video.viewCount)} views` : null,
+        video.duration ? FormatTime(video.duration) : null,
+    ].filter(Boolean).join(" · ");
+
+    function Download(quality: string, isAudio: boolean) {
+        QueueVideoDownload({
+            sig,
+            stream,
+            quality,
+            isAudio,
+            name: video.title,
+            tags: { title: video.title, artist: video.author, comment: `https://youtu.be/${video.id}` },
+            source: "youtube",
+        });
+    }
+
+    return (
+        <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
+            <div className="relative p-4 rounded-2xl w-xl overflow-hidden shadow-2xl">
+                <div className="absolute inset-0 pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+                    <img ref={imgRef} src={thumbnail} alt="Color source" className="hidden" />
+                </div>
+
+                <div className="relative z-10 flex flex-col gap-4">
+                    <div className="flex flex-row items-center gap-2">
+                        <svg viewBox="0 0 24 24" className="w-8 h-8 fill-white" xmlns="http://www.w3.org/2000/svg" role="img"><title>YouTube</title><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.4-1.9.5-5.8.5-5.8s0-3.9-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z" /></svg>
+                        <p className="text-white">youtube</p>
+                    </div>
+
+                    <div className="relative rounded-xl overflow-hidden aspect-video">
+                        <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={video.title} />
+                    </div>
+
+                    <div>
+                        <h1 className="font-bold text-[20px] leading-6 text-white">{video.title}</h1>
+                        {meta && <p className="text-white text-xs pt-1 tabular-nums">{meta}</p>}
+
+                        {video.description && (
+                            <div className="w-full mt-2 mb-4 text-white bg-black/20 rounded-2xl px-3 py-2">
+                                <p className="text-xs whitespace-pre-line line-clamp-4 break-words">{video.description}</p>
+                            </div>
+                        )}
+
+                        <div className="flex flex-row items-center justify-between w-full mt-4 gap-2">
+                            <div className="flex min-w-0 flex-row items-center gap-2">
+                                {/* Innertube (IOS, basic info) avatar kanálu nevrací - iniciála */}
+                                <Avatar size="lg">
+                                    <Avatar.Fallback>{video.author.slice(0, 1).toUpperCase()}</Avatar.Fallback>
+                                </Avatar>
+                                {video.channelId ? (
+                                    <a href={`https://www.youtube.com/channel/${video.channelId}`} target="_blank" rel="noreferrer" className="truncate text-[16px] text-white hover:underline">{video.author}</a>
+                                ) : (
+                                    <p className="truncate text-[16px] text-white">{video.author}</p>
+                                )}
+                            </div>
+
+                            {stream.qualities.length > 0 && <DownloadMenu stream={stream} onDownload={Download} />}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
