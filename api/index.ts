@@ -1,4 +1,4 @@
-import fastify, { FastifyError } from 'fastify'
+import fastify, { FastifyError, FastifyRequest } from 'fastify'
 import cors from '@fastify/cors';
 import HandleDownload from './src/HandleDownload.js'
 import HandleConfirmDownload from "./src/HandleConfirmDownload.js"
@@ -7,7 +7,7 @@ import { SoundCloud } from './src/sites/SoundCloud/SoundCloudClient.js';
 import { HeroHero } from './src/sites/HeroHero/HeroHeroClient.js';
 import { ACCESS_KEY_HEADER } from './src/utils/AccessKey.js';
 import { RateLimit } from './src/utils/RateLimit.js';
-import { ToolSuitePost } from './src/ToolSuitePanel.js';
+import { ToolSuitePost, ToolSuitePreview } from './src/ToolSuitePanel.js';
 
 /**
  * `request.ip` z X-Forwarded-For, ale jen od proxy na loopbacku / v Docker
@@ -113,6 +113,22 @@ server.post('/api/tool-suite', async (request) => {
     body: raw,
   }))
 })
+
+/**
+ * Lokální náhled správy (panel.html) bez Tool Suite - bez podpisu, proto jen
+ * když je výslovně zapnutý v .env. Na serveru TOOL_SUITE_PREVIEW nenastavovat.
+ */
+if (process.env.TOOL_SUITE_PREVIEW === '1') {
+  const preview = (request: FastifyRequest) => ToolSuitePreview(new Request('http://aura/tool-suite-preview', {
+    method: request.method,
+    ...(request.method === 'POST'
+      ? { body: (request as typeof request & { rawBody?: string }).rawBody ?? String(request.body ?? '') }
+      : {}),
+  }))
+  server.get('/tool-suite-preview', preview)
+  server.post('/tool-suite-preview', preview)
+  console.log('Náhled správy: http://localhost:8080/tool-suite-preview')
+}
 
 server.get('/status', async () => {
   return { 'status': 'ok' }

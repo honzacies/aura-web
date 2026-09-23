@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<!--
+  Správa aury v Tool Suite. Běží v iframe se sandboxem, data a akce jdou
+  přes window.toolSuite (můstek vkládá Tool Suite / náhled):
+    toolSuite.onUpdate(state => …)    state.data, env, vars, events, canManage, theme
+    await toolSuite.action("jmeno")   akce z `actions` v ToolSuitePanel.ts
+    await toolSuite.setEnv(KLIC, hodnota)  jen klíče z `env` v ToolSuitePanel.ts
+  Lokální náhled: TOOL_SUITE_PREVIEW=1 v api/.env → http://localhost:8080/tool-suite-preview
+  Soubor se čte při každém načtení panelu, stačí uložit a obnovit.
+-->
+<style>
+  :root {
+    --bg: transparent;
+    --card: #f4f4f5;
+    --inner: #ffffff;
+    --text: #18181b;
+    --muted: #71717a;
+    --border: #e4e4e7;
+    --accent: #515ba9;
+    --ok: #16a34a;
+    --ok-bg: #dcfce7;
+    --err: #dc2626;
+    --err-bg: #fee2e2;
+    --unk-bg: #e4e4e7;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --card: #18181b;
+    --inner: #0b0b0c;
+    --text: #fafafa;
+    --muted: #a1a1aa;
+    --border: #27272a;
+    --accent: #8b93e6;
+    --ok: #4ade80;
+    --ok-bg: #14532d66;
+    --err: #f87171;
+    --err-bg: #7f1d1d66;
+    --unk-bg: #27272a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .card { background: var(--card); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .wide { grid-column: 1 / -1; }
+  h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .tile { background: var(--inner); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .tile-head { display: flex; align-items: center; gap: 12px; font-weight: 500; }
+  .icon { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0; }
+  .icon svg { width: 20px; height: 20px; }
+  .icon.bare svg { width: 36px; height: 36px; }
+  .chip { margin-left: auto; font-size: 12px; font-weight: 500; padding: 2px 10px; border-radius: 999px; background: var(--unk-bg); color: var(--muted); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); }
+  .chip.error { background: var(--err-bg); color: var(--err); }
+  dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font: 12px/1.6 ui-monospace, "JetBrains Mono", monospace; word-break: break-all; align-self: center; }
+  .stat-label { font-size: 12px; color: var(--muted); }
+  .stat-value { font-size: 18px; font-weight: 600; }
+  .stats { display: flex; gap: 32px; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--inner); color: var(--text); font: inherit; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    padding: 6px 14px; border-radius: 999px; border: 0; background: var(--inner); color: var(--accent);
+    font: inherit; font-weight: 500; cursor: pointer;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .toast { font-size: 13px; min-height: 1.5em; }
+  .toast.ok { color: var(--ok); }
+  .toast.error { color: var(--err); }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  li { display: flex; gap: 12px; }
+  li time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  li.warn span { color: #eab308; }
+  li.error span { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="grid">
+  <section class="card wide">
+    <h2>Služby</h2>
+    <div class="tiles">
+      <div class="tile">
+        <div class="tile-head">
+          <span class="icon" style="background:#ff5500">
+            <svg viewBox="0 0 75 33.51" fill="#ffffff" aria-hidden="true"><path d="M75,23.6a10.5,10.5,0,0,1-10.63,9.91H38.82a2.14,2.14,0,0,1-2.12-2.13V3.87a2.34,2.34,0,0,1,1.41-2.24S40.46,0,45.41,0A16.74,16.74,0,0,1,54,2.36a17,17,0,0,1,8,11.08,9.8,9.8,0,0,1,2.71-.37A10.23,10.23,0,0,1,75,23.6Z"/><path d="M33.51,5.61a.83.83,0,1,0-1.65,0c-.7,9.25-1.24,17.92,0,27.14a.83.83,0,0,0,1.65,0C34.84,23.45,34.28,14.94,33.51,5.61Z"/><path d="M28.35,8.81a.87.87,0,0,0-1.73,0,103.7,103.7,0,0,0,0,23.95.87.87,0,0,0,1.72,0A93.2,93.2,0,0,0,28.35,8.81Z"/><path d="M23.16,8a.84.84,0,0,0-1.67,0c-.79,8.44-1.19,16.32,0,24.74a.83.83,0,0,0,1.66,0C24.38,24.21,24,16.55,23.16,8Z"/><path d="M18,10.41a.86.86,0,0,0-1.72,0,87.61,87.61,0,0,0,0,22.36.85.85,0,0,0,1.69,0A81.68,81.68,0,0,0,18,10.41Z"/><path d="M12.79,16a.85.85,0,0,0-1.7,0c-1.23,5.76-.65,11,.05,16.83a.81.81,0,0,0,1.6,0C13.51,26.92,14.1,21.8,12.79,16Z"/><path d="M7.62,15.12a.88.88,0,0,0-1.75,0C4.78,21,5.14,26.18,5.9,32.05c.08.89,1.59.88,1.69,0C8.43,26.09,8.82,21.06,7.62,15.12Z"/><path d="M2.4,18A.88.88,0,0,0,.65,18c-1,3.95-.69,7.22.07,11.18a.82.82,0,0,0,1.63,0C3.23,25.14,3.66,21.94,2.4,18Z"/></svg>
+          </span>
+          SoundCloud
+          <span class="chip" data-status="soundcloud"></span>
+        </div>
+        <dl>
+          <dt>Zvolený client</dt><dd data-text="services.soundcloud.client"></dd>
+          <dt>ClientId</dt><dd data-text="services.soundcloud.clientId"></dd>
+        </dl>
+        <div><button data-action="refreshClientId">Obnovit client_id</button></div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-head">
+          <span class="icon bare">
+            <svg viewBox="0 0 450 450" aria-hidden="true">
+              <defs><linearGradient id="hh" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f5ad8"/><stop offset="1" stop-color="#ec8578"/></linearGradient></defs>
+              <path d="M295,21.7A200,215,19,1,0,155,428.3A200,215,19,1,0,295,21.7Z" fill="url(#hh)"/>
+              <path d="M92,210H146A78,78,0,0,0,302,210H356A132,132,0,0,1,92,210Z" fill="#ffffff"/>
+            </svg>
+          </span>
+          HeroHero
+          <span class="chip" data-status="herohero"></span>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-head">
+          <span class="icon" style="background:#ff0000">
+            <svg viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+          </span>
+          YouTube
+          <span class="chip" data-status="youtube"></span>
+        </div>
+        <dl>
+          <dt>PoToken</dt><dd data-text="services.youtube.poToken"></dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Kontroly</h2>
+    <div class="stats">
+      <div><div class="stat-label">Invite brána</div><div class="stat-value" data-text="checks.inviteGate"></div></div>
+      <div><div class="stat-label">Živých sigů</div><div class="stat-value" data-text="checks.liveSigs"></div></div>
+      <div><div class="stat-label">Běží na portu</div><div class="stat-value" data-var="serverPort"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Turnstile</h2>
+    <p class="note">Aura zatím Turnstile nepoužívá - klíče se projeví, až bude nasazený.</p>
+    <div><div class="stat-label">Stav</div><div class="stat-value" data-text="turnstile.status"></div></div>
+    <div class="field" data-env="TURNSTILE_SITE_KEY" data-label="Site key (veřejný)"></div>
+    <div class="field" data-env="TURNSTILE_SECRET_KEY" data-label="Secret key" data-secret></div>
+  </section>
+
+  <section class="card">
+    <h2>Nastavení</h2>
+    <div class="field" data-env="AURA_ACCESS_KEY" data-label="Invite kód do aury" data-secret></div>
+    <div class="field" data-env="HEROHERO_COOKIE" data-label="HeroHero cookie" data-secret></div>
+    <div class="field" data-env="YT_SESSION_SERVER" data-label="YouTube session server"></div>
+    <div class="field" data-env="YT_SESSION_RELOAD_SECONDS" data-label="Obnova session (s)"></div>
+    <div class="toast" id="toast"></div>
+  </section>
+
+  <section class="card">
+    <h2>Události</h2>
+    <ul id="events"></ul>
+  </section>
+</div>
+
+<script>
+  const STATUS = { ok: "funguje", error: "nefunguje", unknown: "ověřuji…" };
+  const $ = (sel) => document.querySelectorAll(sel);
+  const get = (obj, path) => path.split(".").reduce((o, k) => o?.[k], obj);
+
+  function Toast(result) {
+    const el = document.getElementById("toast");
+    el.className = `toast ${result.ok ? "ok" : "error"}`;
+    el.textContent = result.ok ? (result.message ?? "Hotovo") : (result.error ?? "Nepovedlo se.");
+  }
+
+  // Políčka pro .env se postaví jednou, hodnoty se pak jen doplňují (a ne
+  // do políčka, do kterého zrovna píšeš).
+  for (const field of $("[data-env]")) {
+    const key = field.dataset.env;
+    const secret = field.hasAttribute("data-secret");
+    field.innerHTML = `<label></label><div class="row"><input autocomplete="off"><button disabled>Uložit</button></div>`;
+    field.querySelector("label").textContent = field.dataset.label;
+    const input = field.querySelector("input");
+    const save = field.querySelector("button");
+    input.type = secret ? "password" : "text";
+    input.addEventListener("input", () => {
+      input.dataset.dirty = "1";
+      save.disabled = secret && !input.value;
+    });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      const result = await toolSuite.setEnv(key, input.value);
+      Toast(result);
+      if (result.ok) { delete input.dataset.dirty; if (secret) input.value = ""; }
+      save.disabled = false;
+    });
+  }
+
+  for (const button of $("[data-action]")) {
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      Toast(await toolSuite.action(button.dataset.action));
+      button.disabled = false;
+    });
+  }
+
+  toolSuite.onUpdate((state) => {
+    const data = state.data ?? {};
+    for (const el of $("[data-status]")) {
+      const status = get(data, `services.${el.dataset.status}.status`) ?? "unknown";
+      el.className = `chip ${status}`;
+      el.textContent = STATUS[status] ?? status;
+    }
+    for (const el of $("[data-text]")) el.textContent = get(data, el.dataset.text) ?? "—";
+    for (const el of $("[data-var]")) el.textContent = state.vars[el.dataset.var] ?? "—";
+
+    for (const field of $("[data-env]")) {
+      const input = field.querySelector("input");
+      const value = state.env[field.dataset.env];
+      input.disabled = !state.canManage;
+      field.querySelector("button").disabled = !state.canManage || !input.dataset.dirty;
+      if (field.hasAttribute("data-secret")) {
+        input.placeholder = value ? "•••••• (nastaveno)" : "nenastaveno";
+      } else if (!input.dataset.dirty && document.activeElement !== input) {
+        input.value = value ?? "";
+      }
+    }
+    for (const button of $("[data-action]")) button.disabled = !state.canManage;
+
+    const list = document.getElementById("events");
+    list.replaceChildren(...(state.events.length ? state.events.map((e) => {
+      const li = document.createElement("li");
+      li.className = e.level;
+      li.innerHTML = "<time></time><span></span>";
+      li.querySelector("time").textContent = new Date(e.at).toLocaleTimeString("cs-CZ");
+      li.querySelector("span").textContent = e.message;
+      return li;
+    }) : [Object.assign(document.createElement("p"), { className: "note", textContent: "Zatím žádné události." })]));
+  });
+</script>
+</body>
+</html>

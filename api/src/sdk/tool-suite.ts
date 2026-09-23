@@ -60,8 +60,9 @@ export interface WireTile {
 }
 type Lazy<T> = T | (() => T | Promise<T>);
 
-// Co vidí Tool Suite: vyhodnocené, bez funkcí. Renderer zná jen tyhle typy —
-// cokoli jiného zahodí, projekt tedy nemůže propašovat HTML ani JS.
+// Co vidí Tool Suite: vyhodnocené, bez funkcí. Renderer zná jen tyhle typy a
+// cokoli jiného zahodí. Vlastní HTML/JS jde jen přes `html`, a to v iframe se
+// sandboxem — do stránky Tool Suite se nedostane.
 export type WireItem =
   | { type: "text"; text: string }
   | { type: "stat"; label: string; value: Cell }
@@ -71,11 +72,41 @@ export type WireItem =
   | { type: "button"; label: string; id: string; confirm?: boolean | undefined }
   | { type: "table"; columns: string[]; rows: Cell[][] }
   | { type: "tiles"; tiles: WireTile[] }
+  | WireHtml
   | {
       type: "events";
       limit: number;
       rows?: { level: Level; message: string; at: string }[];
     };
+
+export interface HtmlEnvKey {
+  key: string;
+  /** write-only: stránka se dozví jen jestli je nastavený */
+  secret?: boolean | undefined;
+}
+
+export interface HtmlState {
+  data: unknown;
+  /** hodnoty deklarovaných `env` klíčů, u secretu jen true/false */
+  env: Record<string, string | boolean>;
+  vars: Record<string, Cell>;
+  events: { level: Level; message: string; at: string }[];
+  canManage: boolean;
+  theme: "light" | "dark";
+}
+
+// Vlastní stránka projektu. Tool Suite ji vykreslí v iframe se sandboxem
+// (bez allow-same-origin), s daty a akcemi mluví jen přes `window.toolSuite`
+// (HTML_BRIDGE níž). `env`, `events` a `vars` doplní Tool Suite sám.
+export interface WireHtml {
+  type: "html";
+  html: string;
+  data?: unknown;
+  env?: HtmlEnvKey[] | undefined;
+  /** kolik posledních událostí z `event()` stránka dostane */
+  events?: number | undefined;
+  state?: Omit<HtmlState, "canManage" | "theme"> | undefined;
+}
 
 export interface WirePanel {
   title?: string | undefined;
@@ -85,10 +116,17 @@ export interface WirePanel {
 
 // Co píšeš v projektu: hodnoty smí být funkce, tlačítko má `run`.
 export type Item =
-  | Exclude<WireItem, { type: "stat" | "table" | "button" | "tiles" }>
+  | Exclude<WireItem, { type: "stat" | "table" | "button" | "tiles" | "html" }>
   | { type: "stat"; label: string; value: Lazy<Cell> }
   | { type: "table"; columns: string[]; rows: Lazy<Cell[][]> }
   | { type: "tiles"; tiles: Lazy<WireTile[]> }
+  | {
+      type: "html";
+      html: Lazy<string>;
+      data?: Lazy<unknown> | undefined;
+      env?: HtmlEnvKey[] | undefined;
+      events?: number | undefined;
+    }
   | {
       type: "button";
       label: string;
@@ -102,7 +140,11 @@ export interface Tool {
   // {usageRam}, {usageCpu}, {status}, {serviceName}, {domain}) mají přednost.
   vars?: Record<string, Lazy<Cell>>;
   sections: { title: string; items: Item[] }[];
+  // Akce pro `ui.html`: stránka volá `toolSuite.action("jmeno")`.
+  actions?: Record<string, Action> | undefined;
 }
+
+type Action = () => void | string | Promise<void | string>;
 
 export const defineTool = (tool: Tool) => tool;
 
@@ -136,6 +178,13 @@ export const ui = {
   }),
   // Dlaždice vedle sebe (např. stav integrací); sekce s nimi jde přes celou šířku.
   tiles: (tiles: Lazy<WireTile[]>): Item => ({ type: "tiles", tiles }),
+  // Celá stránka z projektu (HTML/CSS/JS) — viz WireHtml a HTML_BRIDGE.
+  html: (o: {
+    html: Lazy<string>;
+    data?: Lazy<unknown>;
+    env?: HtmlEnvKey[];
+    events?: number;
+  }): Item => ({ type: "html", ...o }),
   events: (limit = 10): Item => ({ type: "events", limit }),
 };
 
@@ -150,6 +199,14 @@ async function ToWire(item: Item, id: string): Promise<WireItem> {
       return { ...item, rows: await Resolve(item.rows) };
     if (item.type === "tiles")
       return { ...item, tiles: await Resolve(item.tiles) };
+    if (item.type === "html")
+      return {
+        type: "html",
+        html: await Resolve(item.html),
+        data: item.data === undefined ? null : await Resolve(item.data),
+        env: item.env,
+        events: item.events,
+      };
     if (item.type === "button")
       return { type: "button", label: item.label, confirm: item.confirm, id };
     return item;
@@ -212,27 +269,153 @@ export function createHandler(tool: Tool, key = process.env.TOOL_SUITE_KEY) {
       }
 
       if (body.op === "action") {
-        const [si, ii] = String(body.id).split(".").map(Number);
-        const item =
-          si === undefined || ii === undefined
-            ? undefined
-            : tool.sections[si]?.items[ii];
-        if (item?.type !== "button")
-          return Response.json({ ok: false, error: "Neznámá akce." });
-        try {
-          return Response.json({
-            ok: true,
-            message: (await item.run()) ?? undefined,
-          });
-        } catch (error) {
-          return Response.json({
-            ok: false,
-            error: (error as Error).message.slice(0, 200),
-          });
-        }
+        return Response.json(await RunAction(tool, String(body.id)));
       }
       return notFound();
     },
+  };
+}
+
+// `id` = jméno z `tool.actions` (ui.html), nebo "sekce.položka" tlačítka.
+async function RunAction(
+  tool: Tool,
+  id: string,
+): Promise<{ ok: boolean; message?: string | undefined; error?: string }> {
+  let run: Action | undefined;
+  if (tool.actions && Object.hasOwn(tool.actions, id)) {
+    run = tool.actions[id];
+  } else {
+    const [si, ii] = id.split(".").map(Number);
+    const item =
+      si === undefined || ii === undefined
+        ? undefined
+        : tool.sections[si]?.items[ii];
+    if (item?.type === "button") run = item.run;
+  }
+  if (!run) return { ok: false, error: "Neznámá akce." };
+  try {
+    return { ok: true, message: (await run()) ?? undefined };
+  } catch (error) {
+    return { ok: false, error: (error as Error).message.slice(0, 200) };
+  }
+}
+
+// Skript, který Tool Suite (i náhled) vloží do stránky z `ui.html`:
+//   toolSuite.onUpdate(state => …)   data, env, vars, events, canManage, theme
+//   await toolSuite.action("jmeno")  → { ok, message?, error? }
+//   await toolSuite.setEnv("KLIC", "hodnota")  → { ok, message?, error? }
+// Výšku iframe hlásí sám (ResizeObserver).
+export const HTML_BRIDGE = `(() => {
+  const pending = new Map(), listeners = [];
+  let seq = 0;
+  const send = (msg) => parent.postMessage({ toolSuite: true, ...msg }, "*");
+  const call = (type, payload) => new Promise((resolve) => {
+    const id = ++seq;
+    pending.set(id, resolve);
+    send({ type, id, ...payload });
+  });
+  const api = window.toolSuite = {
+    state: null,
+    onUpdate(cb) { listeners.push(cb); if (api.state) cb(api.state); },
+    action: (name) => call("action", { name }),
+    setEnv: (key, value) => call("env", { key, value: String(value) }),
+  };
+  addEventListener("message", (e) => {
+    if (e.source !== parent || !e.data || !e.data.toolSuite) return;
+    if (e.data.type === "update") {
+      api.state = e.data.state;
+      document.documentElement.dataset.theme = api.state.theme;
+      for (const cb of listeners) cb(api.state);
+    } else if (e.data.type === "reply") {
+      pending.get(e.data.id)?.(e.data.result);
+      pending.delete(e.data.id);
+    }
+  });
+  const size = () => send({ type: "resize", height: document.documentElement.scrollHeight });
+  addEventListener("load", () => { size(); new ResizeObserver(size).observe(document.body); });
+  send({ type: "ready" });
+})();`;
+
+export function WithBridge(html: string): string {
+  const script = `<script>${HTML_BRIDGE}</script>`;
+  return /<head[^>]*>/i.test(html)
+    ? html.replace(/<head[^>]*>/i, (head) => head + script)
+    : script + html;
+}
+
+// Náhled `ui.html` bez Tool Suite, pro lokální vývoj: stejný můstek, akce se
+// volají přímo, `setEnv` jen přepíše process.env (nic nezapisuje). Připoj ho
+// jen v dev (je bez podpisu!), např. když TOOL_SUITE_PREVIEW=1.
+export function createPreview(tool: Tool) {
+  const htmlItem = () =>
+    tool.sections
+      .flatMap((s) => s.items)
+      .find((i): i is Extract<Item, { type: "html" }> => i.type === "html");
+
+  async function State(): Promise<HtmlState> {
+    const item = htmlItem();
+    return {
+      data: item?.data === undefined ? null : await Resolve(item.data),
+      env: Object.fromEntries(
+        (item?.env ?? []).map(({ key, secret }) => [
+          key,
+          secret ? Boolean(process.env[key]) : (process.env[key] ?? ""),
+        ]),
+      ),
+      vars: { serviceName: tool.title ?? "náhled", status: "náhled" },
+      events: [],
+      canManage: true,
+      theme: "dark",
+    };
+  }
+
+  return async (request: Request): Promise<Response> => {
+    if (request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as {
+        kind?: string;
+        name?: string;
+        key?: string;
+        value?: string;
+      } | null;
+      if (body?.kind === "state") return Response.json(await State());
+      if (body?.kind === "action")
+        return Response.json(await RunAction(tool, String(body.name)));
+      if (body?.kind === "env" && typeof body.key === "string") {
+        process.env[body.key] = String(body.value);
+        return Response.json({ ok: true, message: "Jen v paměti (náhled)." });
+      }
+      return Response.json({ ok: false, error: "Neznámý požadavek." });
+    }
+
+    const item = htmlItem();
+    const srcdoc = WithBridge(
+      item ? await Resolve(item.html) : "Žádné ui.html.",
+    )
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;");
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><title>Náhled správy</title>
+<body style="margin:0;padding:24px;background:#0b0b0c;color-scheme:dark">
+<iframe id="f" sandbox="allow-scripts" srcdoc="${srcdoc}" style="width:100%;border:0;height:200px"></iframe>
+<script>
+const f = document.getElementById("f");
+const post = (msg) => f.contentWindow.postMessage({ toolSuite: true, ...msg }, "*");
+const api = (body) => fetch(location.pathname, { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
+const refresh = async () => post({ type: "update", state: await api({ kind: "state" }) });
+addEventListener("message", async (e) => {
+  if (e.source !== f.contentWindow || !e.data?.toolSuite) return;
+  const m = e.data;
+  if (m.type === "ready") refresh();
+  if (m.type === "resize") f.style.height = Math.min(Math.max(m.height, 50), 5000) + "px";
+  if (m.type === "action" || m.type === "env") {
+    post({ type: "reply", id: m.id, result: await api({ kind: m.type, name: m.name, key: m.key, value: m.value }) });
+    refresh();
+  }
+});
+setInterval(refresh, 10000);
+</script>`,
+      { headers: { "content-type": "text/html; charset=utf-8" } },
+    );
   };
 }
 
