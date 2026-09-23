@@ -1,5 +1,7 @@
 import { Upstream } from "../../utils/Upstream.js";
 
+const MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+
 interface Instance {
     version?: string | undefined,
     id?: string | undefined
@@ -41,13 +43,16 @@ export class SoundCloud {
         if (!this.Instance.id) { return "soundcloud_broken_instance" }
 
         let res = await this.resolve(url);
-        // client_id mohl vypršet - jednou zkusit čerstvý, teprve pak hlásit výpadek
-        if (res?.status === 401 || res?.status === 403) {
+        // client_id mohl vypršet - jednou zkusit čerstvý z desktopu, pak
+        // z mobilního webu (2026-09-23 desktopové id dávalo 401, mobilní šlo)
+        for (const next of [() => this.getClientId(), () => this.getMobileClientId()]) {
+            if (res?.status !== 401 && res?.status !== 403) break;
             this.Instance = {};
-            await this.getClientId();
-            if (!this.Instance.id) { return "soundcloud_broken_instance" }
+            await next();
+            if (!this.Instance.id) continue;
             res = await this.resolve(url);
         }
+        if (!this.Instance.id) { return "soundcloud_broken_instance" }
 
         if (!res) return "soundcloud_unavailable";
         if (res.status === 401 || res.status === 403) return "soundcloud_unauthorized";
@@ -82,6 +87,18 @@ export class SoundCloud {
         }
 
         this.Instance = { version, id: clientId };
+        return clientId;
+    }
+
+    /**
+     * Veřejné id mobilního webu (m.soundcloud.com, Next.js) - je v
+     * `__NEXT_DATA__` jako `clientId`. Stránka ho dá jen mobilnímu prohlížeči.
+     */
+    async getMobileClientId(): Promise<string | undefined> {
+        const html = await Upstream('https://m.soundcloud.com/', { headers: { 'user-agent': MOBILE_UA } })
+            .then(r => r.text()).catch(() => null);
+        const clientId = html?.match(/"clientId"\s*:\s*"([A-Za-z0-9]{32})"/)?.[1];
+        this.Instance = { id: clientId };
         return clientId;
     }
 
