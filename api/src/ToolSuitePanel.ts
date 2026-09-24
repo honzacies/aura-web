@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { SeshManager, SoundCloudCli } from "../index.js";
+import { HeroHeroCli, SeshManager, SoundCloudCli } from "../index.js";
 import { createHandler, createPreview, defineTool, ui } from "./sdk/tool-suite.js";
 import { HeroHeroHealth, SoundCloudHealth, YouTubeHealth } from "./ServiceHealth.js";
 import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
@@ -34,7 +34,8 @@ export const AuraTool = defineTool({
                                     client: SoundCloudCli.Instance.kind ?? null,
                                     clientId: SoundCloudCli.Instance.id ?? null,
                                 },
-                                herohero: { status: HeroHeroHealth() },
+                                // HeroHero nemá client_id - klienta pozná podle X-Device-Id
+                                herohero: { status: HeroHeroHealth(), clientId: HeroHeroCli.deviceId },
                                 youtube: {
                                     status: YouTubeHealth(),
                                     poToken: poToken ? `${poToken.slice(0, 20)}…` : "nemám",
