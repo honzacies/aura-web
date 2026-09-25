@@ -10,6 +10,7 @@
  */
 
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { type IconName, MaterialIcon } from "./PlayerIcons";
 
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const SLEEP_MINUTES = [10, 15, 20, 30, 45, 60, 90];
@@ -129,23 +130,23 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                 onClick={() => Open(!isOpen)}
                 className="cursor-pointer flex items-center justify-center shrink-0"
             >
-                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" aria-hidden="true" className={`fill-white transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`}><path d="M433-80q-27 0-46.5-18T363-142l-9-66q-13-5-24.5-12T307-235l-62 26q-25 11-50 2t-39-32l-47-82q-14-23-8-49t27-43l53-40q-1-7-1-13.5v-27q0-6.5 1-13.5l-53-40q-21-17-27-43t8-49l47-82q14-23 39-32t50 2l62 26q11-8 23-15t24-12l9-66q4-26 23.5-44t46.5-18h94q27 0 46.5 18t23.5 44l9 66q13 5 24.5 12t22.5 15l62-26q25-11 50-2t39 32l47 82q14 23 8 49t-27 43l-53 40q1 7 1 13.5v27q0 6.5-2 13.5l53 40q21 17 27 43t-8 49l-48 82q-14 23-39 32t-50-2l-60-26q-11 8-23 15t-24 12l-9 66q-4 26-23.5 44T527-80h-94Zm49-260q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Z" /></svg>
+                <MaterialIcon name="settings" className={`size-5 text-white transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`} />
             </button>
 
             {isOpen && (
                 <div
                     role="menu"
                     style={{ maxHeight }}
-                    className="absolute right-0 bottom-9 z-20 w-64 overflow-y-auto rounded-xl bg-black/85 py-2 text-sm text-white shadow-2xl backdrop-blur"
+                    className="absolute right-0 bottom-9 z-20 w-72 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-xl bg-black/85 py-2 text-sm text-white shadow-2xl backdrop-blur"
                 >
                     {page === "main" && (
                         <>
-                            <Row label="Playback speed" value={SpeedLabel(speed)} onSelect={() => setPage("speed")} />
+                            <Row icon="speed" label="Playback speed" value={SpeedLabel(speed)} onSelect={() => setPage("speed")} />
                             {qualities && qualities.length > 0 && (
-                                <Row label="Quality" value={qualityLabel} onSelect={() => setPage("quality")} />
+                                <Row icon="quality" label="Quality" value={qualityLabel} onSelect={() => setPage("quality")} />
                             )}
-                            <Row label="Sleep timer" value={sleepLeft === null ? "Off" : `${sleepLeft} min`} onSelect={() => setPage("sleep")} />
-                            <Row label="Loop" value={isLooping ? "On" : "Off"} onSelect={ToggleLoop} isToggle />
+                            <Row icon="sleep" label="Sleep timer" value={sleepLeft === null ? "Off" : `${sleepLeft} min`} onSelect={() => setPage("sleep")} />
+                            <Row icon="loop" label="Loop" value={isLooping ? "On" : "Off"} onSelect={ToggleLoop} isToggle />
                         </>
                     )}
 
@@ -194,19 +195,28 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
     );
 }
 
-function Row({ label, value, onSelect, isToggle = false }: { label: string; value: string; onSelect: () => void; isToggle?: boolean }) {
+function Row({ icon, label, value, onSelect, isToggle = false }: { icon: IconName; label: string; value: string; onSelect: () => void; isToggle?: boolean }) {
+    const isOn = isToggle && value === "On";
     return (
         <button
             type="button"
-            {...(isToggle ? { role: "menuitemcheckbox", "aria-checked": value === "On" } : { role: "menuitem" })}
+            {...(isToggle ? { role: "menuitemcheckbox", "aria-checked": isOn } : { role: "menuitem" })}
             onClick={onSelect}
-            className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-2 text-left hover:bg-white/10"
+            className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left hover:bg-white/10"
         >
-            <span>{label}</span>
-            <span className="flex items-center gap-1 text-white/70">
-                {value}
-                {!isToggle && <span aria-hidden="true">›</span>}
-            </span>
+            <MaterialIcon name={icon} />
+            <span className="flex-1 whitespace-nowrap">{label}</span>
+            {isToggle ? (
+                // přepínač jako na YouTube místo textu On/Off
+                <span aria-hidden="true" className={`relative h-4 w-8 shrink-0 rounded-full transition-colors ${isOn ? "bg-accent" : "bg-white/30"}`}>
+                    <span className={`absolute top-0.5 left-0.5 size-3 rounded-full bg-white transition-transform ${isOn ? "translate-x-4" : ""}`} />
+                </span>
+            ) : (
+                <span className="flex items-center text-white/70">
+                    {value}
+                    <MaterialIcon name="chevronRight" />
+                </span>
+            )}
         </button>
     );
 }
@@ -217,9 +227,9 @@ function SubMenu({ title, onBack, children }: { title: string; onBack: () => voi
             <button
                 type="button"
                 onClick={onBack}
-                className="mb-1 flex w-full cursor-pointer items-center gap-2 border-b border-white/15 px-4 pt-1 pb-2 text-left font-medium hover:bg-white/10"
+                className="mb-1 flex w-full cursor-pointer items-center gap-2 border-b border-white/15 px-3 pt-1 pb-2 text-left font-medium hover:bg-white/10"
             >
-                <span aria-hidden="true">‹</span>
+                <MaterialIcon name="chevronLeft" />
                 {title}
             </button>
             {children}
@@ -236,7 +246,7 @@ function Option({ label, isSelected, onSelect }: { label: string; isSelected: bo
             onClick={onSelect}
             className="flex w-full cursor-pointer items-center gap-3 px-4 py-1.5 text-left hover:bg-white/10"
         >
-            <span aria-hidden="true" className="w-4 text-center">{isSelected ? "✓" : ""}</span>
+            {isSelected ? <MaterialIcon name="check" /> : <span aria-hidden="true" className="size-5 shrink-0" />}
             {label}
         </button>
     );

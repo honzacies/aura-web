@@ -8,6 +8,7 @@ import { FetchStreamBlob, FetchStreamBytes } from "../api";
 import { RemuxAudio, SaveBlob, type TrackInput } from "../Ffmpeg";
 import { EstimateBytes, RunQueued } from "../DownloadQueue";
 import { MediaControls } from "../MediaControls";
+import { MaterialIcon } from "../PlayerIcons";
 import { useCoverGradient } from "../useCoverGradient";
 
 dayjs.extend(relativeTime);
@@ -291,7 +292,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                             <div className="absolute w-full h-full z-1 flex flex-row items-center justify-center">
                                 {!hasEverLoaded ? (
                                     <button type="button" aria-label="Play" className="hover:scale-110 transition-transform cursor-pointer" onClick={() => void CreatePlayer()}>
-                                        <svg xmlns="http://www.w3.org/2000/svg" height="48px" viewBox="0 -960 960 960" width="48px" fill="#e3e3e3"><path d="M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z" /></svg>
+                                        <MaterialIcon name="play" className="size-12 text-white" />
                                     </button>
                                 ) : isBuffering ? (
                                     <div className="flex flex-col items-center gap-2">

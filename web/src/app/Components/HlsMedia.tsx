@@ -11,6 +11,7 @@ import { FetchStreamBytes } from "./api";
 import { EstimateBytes, RunQueued, type QueueItem } from "./DownloadQueue";
 import { type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
 import { MediaControls } from "./MediaControls";
+import { MaterialIcon } from "./PlayerIcons";
 import type { PlayerQuality } from "./PlayerSettings";
 import { AttachMseStream } from "./MsePlayer";
 
@@ -230,9 +231,9 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
                 <div key={flash.key} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
                     <div className="flex size-16 animate-player-flash items-center justify-center rounded-full bg-black/60">
                         {flash.icon === "play" ? (
-                            <svg xmlns="http://www.w3.org/2000/svg" height="36px" viewBox="0 -960 960 960" width="36px" aria-hidden="true" className="fill-white"><path d="M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z" /></svg>
+                            <MaterialIcon name="play" className="size-9 text-white" />
                         ) : (
-                            <svg xmlns="http://www.w3.org/2000/svg" height="36px" viewBox="0 -960 960 960" width="36px" aria-hidden="true" className="fill-white"><path d="M636-228q-29.7 0-50.85-21.15Q564-270.3 564-300v-360q0-29.7 21.15-50.85Q606.3-732 636-732h24q29.7 0 50.85 21.15Q732-689.7 732-660v360q0 29.7-21.15 50.85Q689.7-228 660-228h-24Zm-336 0q-29.7 0-50.85-21.15Q228-270.3 228-300v-360q0-29.7 21.15-50.85Q270.3-732 300-732h24q29.7 0 50.85 21.15Q396-689.7 396-660v360q0 29.7-21.15 50.85Q353.7-228 324-228h-24Z" /></svg>
+                            <MaterialIcon name="pause" className="size-9 text-white" />
                         )}
                     </div>
                 </div>
@@ -281,7 +282,7 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
                     ) : (
                         <>
                             <button type="button" aria-label="Play" onClick={() => Load()} className="cursor-pointer transition-transform hover:scale-110">
-                                <svg xmlns="http://www.w3.org/2000/svg" height="48px" viewBox="0 -960 960 960" width="48px" aria-hidden="true" className="fill-white"><path d="M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z" /></svg>
+                                <MaterialIcon name="play" className="size-12 text-white" />
                             </button>
                             {error && <p className="max-w-sm rounded-xl bg-danger/80 px-3 py-1 text-xs text-white">{error}</p>}
                         </>
