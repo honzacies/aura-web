@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { FetchStreamBlob, FetchStreamBytes } from "../api";
 import { RemuxAudio, SaveBlob, type TrackInput } from "../Ffmpeg";
 import { EstimateBytes, RunQueued } from "../DownloadQueue";
-import { MediaControls } from "../MediaControls";
+import { MediaControls, PlayFlash } from "../MediaControls";
 import { MaterialIcon } from "../PlayerIcons";
 import { useCoverGradient } from "../useCoverGradient";
 
@@ -170,6 +170,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
     const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
     const playerRef = useRef<HTMLAudioElement>(null);
+    const settingsClosedAtRef = useRef(0);
 
     const artworkUrl = json.artwork_url ? json.artwork_url.replace("-large", "-t500x500") : "";
 
@@ -207,6 +208,14 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
         } finally {
             setIsBuffering(false);
         }
+    }
+
+    /** Klik do obalu = play/pause, stejně jako klik do obrazu u videa. */
+    function TogglePlay() {
+        const audio = playerRef.current;
+        // klik mimo otevřené nastavení ho jen zavře (pointerdown ho zavřel těsně před tímhle klikem)
+        if (!audio || !audioUrl || Date.now() - settingsClosedAtRef.current < 300) return;
+        if (audio.paused) void audio.play(); else audio.pause();
     }
 
     /** Obal se přibalí do tagů; když ho CDN nepustí přes CORS, jde se bez něj. */
@@ -283,26 +292,35 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
 
                     <div>
                         <div className="relative" data-player-frame>
-                            {hasEverLoaded && !isBuffering && (
-                                <div className="absolute p-2 w-full h-full z-3 flex flex-row items-end justify-start rounded-b-xl bg-gradient-to-b from-transparent to-black/90">
-                                    <MediaControls mediaRef={playerRef} fallbackDuration={json.duration / 1000} />
+                            {audioUrl && (
+                                <div className="absolute right-0 bottom-0 left-0 z-3 p-2 rounded-b-xl bg-gradient-to-b from-transparent to-black/90">
+                                    <MediaControls
+                                        mediaRef={playerRef}
+                                        fallbackDuration={json.duration / 1000}
+                                        onSettingsOpenChange={open => { if (!open) settingsClosedAtRef.current = Date.now(); }}
+                                    />
                                 </div>
                             )}
 
-                            <div className="absolute w-full h-full z-1 flex flex-row items-center justify-center">
-                                {!hasEverLoaded ? (
-                                    <button type="button" aria-label="Play" className="hover:scale-110 transition-transform cursor-pointer" onClick={() => void CreatePlayer()}>
-                                        <MaterialIcon name="play" className="size-12 text-white" />
-                                    </button>
-                                ) : isBuffering ? (
-                                    <div className="flex flex-col items-center gap-2">
-                                        <Spinner size="lg" />
-                                        <p className="text-white text-xs">{(loadedBytes / 1024 / 1024).toFixed(1)} MB</p>
-                                    </div>
-                                ) : null}
-                            </div>
+                            {(!hasEverLoaded || isBuffering) && (
+                                <div className="absolute w-full h-full z-2 flex flex-row items-center justify-center">
+                                    {!hasEverLoaded ? (
+                                        <button type="button" aria-label="Play" className="hover:scale-110 transition-transform cursor-pointer" onClick={() => void CreatePlayer()}>
+                                            <MaterialIcon name="play" className="size-12 text-white" />
+                                        </button>
+                                    ) : (
+                                        <div className="flex flex-col items-center gap-2">
+                                            <Spinner size="lg" />
+                                            <p className="text-white text-xs">{(loadedBytes / 1024 / 1024).toFixed(1)} MB</p>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
-                            <img src={artworkUrl} draggable={false} className="rounded-xl w-full object-cover shadow-md z-0" alt="Artwork" />
+                            {/* biome-ignore lint/a11y/useKeyWithClickEvents: stejně jako klik do obrazu u videa */}
+                            <img src={artworkUrl} draggable={false} onClick={TogglePlay} className={`rounded-xl w-full object-cover shadow-md z-0 ${audioUrl ? "cursor-pointer" : ""}`} alt="Artwork" />
+
+                            <PlayFlash mediaRef={playerRef} />
                         </div>
 
                         {error && (

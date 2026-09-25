@@ -35,6 +35,19 @@ function SetSpeed(media: HTMLMediaElement, speed: number) {
 
 const SpeedLabel = (speed: number) => (speed === 1 ? "Normal" : `${speed}×`);
 
+/**
+ * Červený štítek na kolečku jako na YouTube. „Auto" bere nejlepší dostupnou
+ * kvalitu - ta se stejně vybere, pokud se stihne stáhnout.
+ */
+function QualityBadge(qualities: PlayerQuality[] | undefined, quality: string | undefined): string | null {
+    const active = quality && quality !== "auto"
+        ? qualities?.find(q => q.id === quality)
+        : qualities?.find(q => q.id !== "auto");
+    const height = Number(active?.label.replace(/p$/, ""));
+    if (!Number.isFinite(height)) return null;
+    return height >= 2160 ? "4K" : height >= 720 ? "HD" : null;
+}
+
 type Page = "main" | "speed" | "quality" | "sleep";
 
 interface PlayerSettingsProps {
@@ -114,6 +127,7 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
     const media = mediaRef.current;
     const sleepLeft = sleepEndsAt === null ? null : Math.max(0, Math.ceil((sleepEndsAt - now) / 60_000));
     const qualityLabel = qualities?.find(q => q.id === quality)?.label ?? "Auto";
+    const badge = QualityBadge(qualities, quality);
 
     function ToggleLoop() {
         if (!media) return;
@@ -128,17 +142,22 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                 aria-label="Settings"
                 aria-expanded={isOpen}
                 onClick={() => Open(!isOpen)}
-                className="cursor-pointer flex items-center justify-center shrink-0"
+                className="relative cursor-pointer flex items-center justify-center shrink-0"
             >
-                <MaterialIcon name="settings" className={`size-5 text-white transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`} />
+                <MaterialIcon name="settings" className={`size-6 text-white transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`} />
+                {badge && (
+                    <span className="absolute -top-0.5 -right-1 rounded-[3px] bg-danger px-[3px] text-[8px] font-bold leading-[11px] text-white">{badge}</span>
+                )}
             </button>
 
             {isOpen && (
                 <div
                     role="menu"
                     style={{ maxHeight }}
-                    className="absolute right-0 bottom-9 z-20 w-72 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-xl bg-black/85 py-2 text-sm text-white shadow-2xl backdrop-blur"
+                    className="absolute right-0 bottom-9 z-20 w-72 max-w-[calc(100vw-3rem)] origin-bottom-right animate-player-menu overflow-x-hidden overflow-y-auto rounded-xl bg-black/85 py-2 text-sm text-white shadow-2xl backdrop-blur"
                 >
+                    {/* key = nová animace při přepnutí stránky menu */}
+                    <div key={page} className="animate-player-page">
                     {page === "main" && (
                         <>
                             <Row icon="speed" label="Playback speed" value={SpeedLabel(speed)} onSelect={() => setPage("speed")} />
@@ -189,6 +208,7 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                             ))}
                         </SubMenu>
                     )}
+                    </div>
                 </div>
             )}
         </div>

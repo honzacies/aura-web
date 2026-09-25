@@ -66,6 +66,26 @@
     }
   }
 
+  /* Menu nastavení vyjede z ozubeného kolečka (jako YouTube) */
+  --animate-player-menu: player-menu 140ms ease-out;
+
+  @keyframes player-menu {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.95);
+    }
+  }
+
+  /* Přechod mezi stránkami menu (hlavní <-> podmenu) */
+  --animate-player-page: player-page 140ms ease-out;
+
+  @keyframes player-page {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+  }
+
   /* Ikona play/pause uprostřed videa po kliknutí (jako YouTube): zvětší se a zmizí */
   --animate-player-flash: player-flash 500ms ease-out forwards;
 

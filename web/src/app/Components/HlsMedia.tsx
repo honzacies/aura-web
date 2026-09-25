@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FetchStreamBytes } from "./api";
 import { EstimateBytes, RunQueued, type QueueItem } from "./DownloadQueue";
 import { type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
-import { MediaControls } from "./MediaControls";
+import { MediaControls, PlayFlash } from "./MediaControls";
 import { MaterialIcon } from "./PlayerIcons";
 import type { PlayerQuality } from "./PlayerSettings";
 import { AttachMseStream } from "./MsePlayer";
@@ -88,9 +88,6 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
     const [isIdle, setIsIdle] = useState(false);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [qualityId, setQualityId] = useState("auto");
-    /** Ikona uprostřed po play/pause; `key` restartuje animaci i při stejné ikoně. */
-    const [flash, setFlash] = useState<{ icon: "play" | "pause"; key: number } | null>(null);
-    const loadedAtRef = useRef(0);
     const settingsClosedAtRef = useRef(0);
 
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -136,7 +133,6 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
         setLoadedBytes(0);
         setIsPlayable(false);
         setIsOpen(true);
-        loadedAtRef.current = Date.now();
 
         detachRef.current = AttachMseStream(element, {
             sig,
@@ -152,16 +148,6 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
             onError: err => { setError(err.message); setIsOpen(false); },
             autoplay: !resume?.isPaused,
         });
-    }
-
-    /**
-     * Blikne ikonou při každém play/pause (klik, klávesa, časovač) - kromě
-     * samovolného rozjezdu po načtení a zastavení na konci videa.
-     */
-    function FlashState(icon: "play" | "pause") {
-        const video = videoRef.current;
-        if (!video || video.ended || !video.currentTime || Date.now() - loadedAtRef.current < 1500) return;
-        setFlash({ icon, key: Date.now() });
     }
 
     function TogglePlay() {
@@ -214,8 +200,8 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
             <video
                 ref={videoRef}
                 playsInline
-                onPlay={() => { setIsPlaying(true); WakeControls(); FlashState("play"); }}
-                onPause={() => { setIsPlaying(false); FlashState("pause"); }}
+                onPlay={() => { setIsPlaying(true); WakeControls(); }}
+                onPause={() => setIsPlaying(false)}
                 // klik do obrazu = play/pause, dvojklik = celá obrazovka (jako YouTube);
                 // dvojklik odešle i dva kliky, ty se navzájem zruší
                 onClick={TogglePlay}
@@ -227,17 +213,7 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
                 className={`h-full w-full object-contain ${isPlayable ? "" : "hidden"}`}
             />
 
-            {flash && (
-                <div key={flash.key} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <div className="flex size-16 animate-player-flash items-center justify-center rounded-full bg-black/60">
-                        {flash.icon === "play" ? (
-                            <MaterialIcon name="play" className="size-9 text-white" />
-                        ) : (
-                            <MaterialIcon name="pause" className="size-9 text-white" />
-                        )}
-                    </div>
-                </div>
-            )}
+            <PlayFlash mediaRef={videoRef} />
 
             {/* pointer-events-none: posuvník pod tím musí jít dál ovládat (třeba vrátit se zpátky) */}
             {isPlayable && isOutsideBuffer && (

@@ -5,6 +5,23 @@ import { MaterialIcon } from "./PlayerIcons";
 import { type PlayerQuality, PlayerSettings, StepSpeed } from "./PlayerSettings";
 import { Slider } from "./Slider";
 
+/** Obraz v obraze (miniplayer). Jiný prvek v PiP se nejdřív vrátí zpátky. */
+async function TogglePip(media: HTMLMediaElement) {
+    if (!(media instanceof HTMLVideoElement) || !document.pictureInPictureEnabled) return;
+    try {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else await media.requestPictureInPicture();
+    } catch (err) {
+        console.error("Obraz v obraze selhal", err);
+    }
+}
+
+/** Ikona hlasitosti podle úrovně - jako na YouTube (ztlumeno / tiše / nahlas). */
+function VolumeIcon(volume: number, isMuted: boolean): "volumeOff" | "volumeDown" | "volumeUp" {
+    if (isMuted || volume === 0) return "volumeOff";
+    return volume < 0.5 ? "volumeDown" : "volumeUp";
+}
+
 export function FormatTime(totalSeconds: number): string {
     if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "0:00";
 
@@ -18,6 +35,52 @@ export function FormatTime(totalSeconds: number): string {
         return `${hours}:${paddedMinutes}:${paddedSeconds}`;
     }
     return `${minutes}:${paddedSeconds}`;
+}
+
+/** Jak dlouho po načtení streamu se ikona neukazuje - autoplay není akce uživatele. */
+const FLASH_QUIET_MS = 1500;
+
+/**
+ * Ikona uprostřed po play/pause, jako na YouTube. Poslouchá přímo na elementu,
+ * takže blikne i při ovládání odjinud (zkratky, klik do obrazu, systémové ovládání).
+ * Stojí nad přehrávačem - patří do prvku s `relative`.
+ */
+export function PlayFlash({ mediaRef }: { mediaRef: RefObject<HTMLMediaElement | null> }) {
+    const [flash, setFlash] = useState<{ icon: "play" | "pause"; key: number } | null>(null);
+
+    useEffect(() => {
+        const media = mediaRef.current;
+        if (!media) return;
+
+        // Rozjezd streamu (i po přepnutí kvality) se za akci uživatele nepočítá.
+        let quietUntil = Date.now() + FLASH_QUIET_MS;
+        const OnLoadStart = () => { quietUntil = Date.now() + FLASH_QUIET_MS; };
+        const Flash = (icon: "play" | "pause") => () => {
+            if (media.ended || !media.currentTime || Date.now() < quietUntil) return;
+            setFlash({ icon, key: Date.now() });
+        };
+        const onPlay = Flash("play");
+        const onPause = Flash("pause");
+
+        media.addEventListener("loadstart", OnLoadStart);
+        media.addEventListener("play", onPlay);
+        media.addEventListener("pause", onPause);
+        return () => {
+            media.removeEventListener("loadstart", OnLoadStart);
+            media.removeEventListener("play", onPlay);
+            media.removeEventListener("pause", onPause);
+        };
+    }, [mediaRef]);
+
+    if (!flash) return null;
+    return (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            {/* key restartuje animaci i při stejné ikoně */}
+            <div key={flash.key} className="flex size-16 animate-player-flash items-center justify-center rounded-full bg-black/60">
+                <MaterialIcon name={flash.icon} className="size-9 text-white" />
+            </div>
+        </div>
+    );
 }
 
 interface MediaControlsProps {
@@ -45,6 +108,7 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
     const [volume, setVolume] = useState(1);
     const [isMuted, setIsMuted] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [canPip, setCanPip] = useState(false);
 
     // Z fullscreenu jde odejít i Esc - stav se proto bere z události, ne z tlačítka
     useEffect(() => {
@@ -68,6 +132,8 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
         setMediaDuration(media.duration);
         setVolume(media.volume);
         setIsMuted(media.muted);
+        // obraz v obraze umí jen <video> a jen když to prohlížeč (a zdroj) dovolí
+        setCanPip(media instanceof HTMLVideoElement && document.pictureInPictureEnabled && !media.disablePictureInPicture);
 
         const onPlay = () => setIsPlaying(true);
         const onPause = () => setIsPlaying(false);
@@ -130,6 +196,7 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
                 case "arrowup": volumeBy(0.05); break;
                 case "arrowdown": volumeBy(-0.05); break;
                 case "m": media.muted = !media.muted; break;
+                case "i": void TogglePip(media); break;
                 case ">": StepSpeed(media, 1); break;
                 case "<": StepSpeed(media, -1); break;
                 case "f":
@@ -194,39 +261,37 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
                 step={0.1}
                 onChange={Seek}
             />
-            <div className="w-full flex flex-row p-2 items-center justify-between gap-3">
-                <div className="flex flex-row gap-2 items-center">
-                    <button type="button" aria-label={isPlaying ? "Pause" : "Play"} onClick={TogglePlay} className="cursor-pointer flex items-center justify-center">
-                        {isPlaying ? (
-                            <MaterialIcon name="pause" className="size-5 text-white" />
-                        ) : (
-                            <MaterialIcon name="play" className="size-5 text-white" />
-                        )}
+            {/* Rozložení jako na YouTube: vlevo play + hlasitost + čas, vpravo zbytek. */}
+            <div className="w-full flex flex-row px-2 pt-1 pb-0.5 items-center justify-between gap-3">
+                <div className="flex flex-row items-center">
+                    <button type="button" aria-label={isPlaying ? "Pause" : "Play"} onClick={TogglePlay} className="cursor-pointer flex size-9 items-center justify-center">
+                        <MaterialIcon name={isPlaying ? "pause" : "play"} className="size-7 text-white" />
                     </button>
-                    <p className="text-xs text-white/90 tabular-nums">{FormatTime(currentTime)} / {FormatTime(duration)}</p>
+
+                    {/* Posuvník hlasitosti vyjede až po najetí na reproduktor, jako na YouTube. */}
+                    <div className="group flex flex-row items-center">
+                        <button type="button" aria-label={isMuted ? "Unmute" : "Mute"} onClick={ToggleMute} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                            <MaterialIcon name={VolumeIcon(volume, isMuted)} className="size-6 text-white" />
+                        </button>
+                        {/* overflow-hidden: zabalený posuvník nesmí přečnívat kolečkem */}
+                        <div className="w-0 overflow-hidden opacity-0 transition-all duration-200 group-hover:w-[76px] group-hover:opacity-100 group-focus-within:w-[76px] group-focus-within:opacity-100">
+                            {/* Schválně vlastní Slider, ne HeroUI - musí vypadat stejně jako
+                                posuvník pozice nad ním, HeroUI ho vykresluje jako výraznou pilulku. */}
+                            <Slider
+                                className="mx-1.5 w-16"
+                                value={isMuted ? 0 : volume}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                onChange={ChangeVolume}
+                            />
+                        </div>
+                    </div>
+
+                    <p className="ml-2 text-xs text-white/90 tabular-nums">{FormatTime(currentTime)} / {FormatTime(duration)}</p>
                 </div>
 
-                {/* gap-4: kolečko posuvníku hlasitosti na maximu přečnívá o půl šířky doprava */}
-                <div className="flex flex-row items-center gap-4">
-                    <div className="flex flex-row items-center gap-2 w-[120px]">
-                        <button type="button" aria-label={isMuted ? "Unmute" : "Mute"} onClick={ToggleMute} className="cursor-pointer flex items-center justify-center shrink-0">
-                            {isMuted || volume === 0 ? (
-                                <MaterialIcon name="volumeOff" className="size-5 text-white" />
-                            ) : (
-                                <MaterialIcon name="volumeUp" className="size-5 text-white" />
-                            )}
-                        </button>
-                        {/* Schválně vlastní Slider, ne HeroUI - musí vypadat stejně jako
-                            posuvník pozice nad ním, HeroUI ho vykresluje jako výraznou pilulku. */}
-                        <Slider
-                            className="w-full"
-                            value={isMuted ? 0 : volume}
-                            min={0}
-                            max={1}
-                            step={0.01}
-                            onChange={ChangeVolume}
-                        />
-                    </div>
+                <div className="flex flex-row items-center gap-1">
                     <PlayerSettings
                         mediaRef={mediaRef}
                         qualities={qualities}
@@ -234,13 +299,14 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
                         onQualityChange={onQualityChange}
                         onOpenChange={onSettingsOpenChange}
                     />
+                    {canPip && (
+                        <button type="button" aria-label="Miniplayer" onClick={() => { if (mediaRef.current) void TogglePip(mediaRef.current); }} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                            <MaterialIcon name="pip" className="size-6 text-white" />
+                        </button>
+                    )}
                     {fullscreenRef && (
-                        <button type="button" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={ToggleFullscreen} className="cursor-pointer flex items-center justify-center shrink-0">
-                            {isFullscreen ? (
-                                <MaterialIcon name="fullscreenExit" className="size-5 text-white" />
-                            ) : (
-                                <MaterialIcon name="fullscreen" className="size-5 text-white" />
-                            )}
+                        <button type="button" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={ToggleFullscreen} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                            <MaterialIcon name={isFullscreen ? "fullscreenExit" : "fullscreen"} className="size-6 text-white" />
                         </button>
                     )}
                 </div>
