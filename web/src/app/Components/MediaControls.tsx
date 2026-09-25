@@ -297,6 +297,7 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
                         qualities={qualities}
                         quality={quality}
                         onQualityChange={onQualityChange}
+                        duration={duration}
                         onOpenChange={onSettingsOpenChange}
                     />
                     {canPip && (

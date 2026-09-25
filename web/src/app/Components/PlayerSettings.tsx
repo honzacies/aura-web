@@ -56,11 +56,13 @@ interface PlayerSettingsProps {
     qualities?: PlayerQuality[] | undefined;
     quality?: string | undefined;
     onQualityChange?: ((id: string) => void) | undefined;
+    /** Délka stopy v sekundách (už dopočítaná rodičem) - kvůli časovači do konce videa. */
+    duration?: number | undefined;
     /** Rodič drží ovládání viditelné, dokud je menu otevřené. */
     onOpenChange?: ((isOpen: boolean) => void) | undefined;
 }
 
-export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, onOpenChange }: PlayerSettingsProps) {
+export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, duration, onOpenChange }: PlayerSettingsProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [page, setPage] = useState<Page>("main");
     const [speed, setSpeed] = useState(1);
@@ -128,6 +130,17 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
     const sleepLeft = sleepEndsAt === null ? null : Math.max(0, Math.ceil((sleepEndsAt - now) / 60_000));
     const qualityLabel = qualities?.find(q => q.id === quality)?.label ?? "Auto";
     const badge = QualityBadge(qualities, quality);
+
+    /**
+     * Kolik videa zbývá. Bez délky (slité HLS bez `mvhd.duration`) vyjde 0 a menu
+     * pak ukáže všechny časy - lepší než schovat všechno.
+     */
+    const remaining = duration && media ? duration - media.currentTime : 0;
+    const StartSleep = (minutes: number) => {
+        setNow(Date.now());
+        setSleepEndsAt(Date.now() + minutes * 60_000);
+        setPage("main");
+    };
 
     function ToggleLoop() {
         if (!media) return;
@@ -198,12 +211,16 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                     {page === "sleep" && (
                         <SubMenu title="Sleep timer" onBack={() => setPage("main")}>
                             <Option label="Off" isSelected={sleepEndsAt === null} onSelect={() => { setSleepEndsAt(null); setPage("main"); }} />
-                            {SLEEP_MINUTES.map(minutes => (
+                            {remaining > 0 && (
+                                <Option label={`End of video (${Math.ceil(remaining / 60)}m)`} isSelected={false} onSelect={() => StartSleep(remaining / 60)} />
+                            )}
+                            {/* delší časy než zbytek videa nemají smysl - stopa skončí dřív */}
+                            {SLEEP_MINUTES.filter(minutes => remaining <= 0 || minutes * 60 < remaining).map(minutes => (
                                 <Option
                                     key={minutes}
                                     label={`${minutes} minutes`}
                                     isSelected={false}
-                                    onSelect={() => { setNow(Date.now()); setSleepEndsAt(Date.now() + minutes * 60_000); setPage("main"); }}
+                                    onSelect={() => StartSleep(minutes)}
                                 />
                             ))}
                         </SubMenu>
