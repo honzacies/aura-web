@@ -75,7 +75,7 @@ function NavContent({ selectedTab, onSelect }: NavProps) {
                             icon={<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" aria-hidden="true" className="fill-accent"><path d="M720-120H280v-520l280-280 50 50q7 7 11.5 19t4.5 23v14l-44 174h258q32 0 56 24t24 56v80q0 7-2 15t-4 15L794-168q-9 20-30 34t-44 14Zm-360-80h360l120-280v-80H480l54-220-174 174v406Zm0-406v406-406Zm-80-34v80H160v360h120v80H80v-520h200Z" /></svg>}
                         />
                     </Popover.Trigger>
-                    <Popover.Content placement="right bottom">
+                    <Popover.Content placement="top start">
                         <Popover.Dialog className="flex max-w-64 flex-col gap-2">
                             <Popover.Heading className="text-xs text-muted">supported sites</Popover.Heading>
                             <div className="flex flex-wrap gap-1.5">
@@ -118,8 +118,9 @@ export default function Leftbar({ selectedTab, onSelect }: NavProps) {
                 </Button>
             </header>
 
-            <Drawer.Backdrop isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} variant="blur">
-                <Drawer.Content placement="left">
+            <Drawer>
+                <Drawer.Backdrop isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} variant="blur">
+                    <Drawer.Content placement="left">
                     <Drawer.Dialog className="flex w-[260px] flex-col rounded-r-4xl bg-surface-tertiary p-4">
                         <Drawer.CloseTrigger aria-label="Close menu" />
                         <Drawer.Header className="h-10 justify-center p-0">
@@ -129,8 +130,9 @@ export default function Leftbar({ selectedTab, onSelect }: NavProps) {
                             <NavContent selectedTab={selectedTab} onSelect={Select} />
                         </Drawer.Body>
                     </Drawer.Dialog>
-                </Drawer.Content>
-            </Drawer.Backdrop>
+                    </Drawer.Content>
+                </Drawer.Backdrop>
+            </Drawer>
         </>
     )
 }

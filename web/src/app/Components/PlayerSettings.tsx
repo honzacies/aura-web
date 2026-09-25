@@ -155,7 +155,7 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                 aria-label="Settings"
                 aria-expanded={isOpen}
                 onClick={() => Open(!isOpen)}
-                className="relative cursor-pointer flex items-center justify-center shrink-0"
+                className="relative cursor-pointer flex size-10 items-center justify-center shrink-0"
             >
                 <MaterialIcon name="settings" className={`size-6 text-white transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`} />
                 {badge && (

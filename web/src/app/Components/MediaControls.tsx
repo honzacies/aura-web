@@ -264,13 +264,13 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
             {/* Rozložení jako na YouTube: vlevo play + hlasitost + čas, vpravo zbytek. */}
             <div className="w-full flex flex-row px-2 pt-1 pb-0.5 items-center justify-between gap-3">
                 <div className="flex flex-row items-center">
-                    <button type="button" aria-label={isPlaying ? "Pause" : "Play"} onClick={TogglePlay} className="cursor-pointer flex size-9 items-center justify-center">
+                    <button type="button" aria-label={isPlaying ? "Pause" : "Play"} onClick={TogglePlay} className="cursor-pointer flex size-10 items-center justify-center">
                         <MaterialIcon name={isPlaying ? "pause" : "play"} className="size-7 text-white" />
                     </button>
 
                     {/* Posuvník hlasitosti vyjede až po najetí na reproduktor, jako na YouTube. */}
                     <div className="group flex flex-row items-center">
-                        <button type="button" aria-label={isMuted ? "Unmute" : "Mute"} onClick={ToggleMute} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                        <button type="button" aria-label={isMuted ? "Unmute" : "Mute"} onClick={ToggleMute} className="cursor-pointer flex size-10 items-center justify-center shrink-0">
                             <MaterialIcon name={VolumeIcon(volume, isMuted)} className="size-6 text-white" />
                         </button>
                         {/* overflow-hidden: zabalený posuvník nesmí přečnívat kolečkem */}
@@ -301,12 +301,12 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, quali
                         onOpenChange={onSettingsOpenChange}
                     />
                     {canPip && (
-                        <button type="button" aria-label="Miniplayer" onClick={() => { if (mediaRef.current) void TogglePip(mediaRef.current); }} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                        <button type="button" aria-label="Miniplayer" onClick={() => { if (mediaRef.current) void TogglePip(mediaRef.current); }} className="cursor-pointer flex size-10 items-center justify-center shrink-0">
                             <MaterialIcon name="pip" className="size-6 text-white" />
                         </button>
                     )}
                     {fullscreenRef && (
-                        <button type="button" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={ToggleFullscreen} className="cursor-pointer flex size-9 items-center justify-center shrink-0">
+                        <button type="button" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={ToggleFullscreen} className="cursor-pointer flex size-10 items-center justify-center shrink-0">
                             <MaterialIcon name={isFullscreen ? "fullscreenExit" : "fullscreen"} className="size-6 text-white" />
                         </button>
                     )}

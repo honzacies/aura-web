@@ -50,7 +50,7 @@ export default function RemuxDrop() {
     return (
         <>
             <div className="flex flex-row items-start">
-                <h1 className="bg-gradient-to-br bg-clip-text font-semibold tracking-tighter from-[#515ba9] to-[#7e51a9] text-6xl">remux</h1>
+                <h1 className="font-semibold tracking-tighter text-6xl">remux</h1>
             </div>
             <label
                 onDragOver={e => { e.preventDefault(); setIsDragging(true); }}

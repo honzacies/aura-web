@@ -54,11 +54,14 @@ export default function Settings({ trigger }: { trigger: ReactElement<TriggerPro
                                         <Label className="text-xs text-muted">access key</Label>
                                         <InputGroup>
                                             <InputGroup.Input
+                                                autoFocus
                                                 type={isRevealed ? "text" : "password"}
                                                 autoComplete="off"
                                                 placeholder="paste your invite code…"
                                                 value={accessKey}
                                                 onChange={(e) => { setAccessKey(e.currentTarget.value); setSavedAt(null); }}
+                                                // není to formulář, takže Enter musí uložit ručně
+                                                onKeyDown={(e) => { if (e.key === "Enter") Save(); }}
                                             />
                                             <InputGroup.Suffix className="pr-1">
                                                 <Button size="sm" variant="tertiary" onPress={() => setIsRevealed(v => !v)}>

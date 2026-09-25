@@ -161,6 +161,20 @@ function PresetBitrate(preset: string): number | null {
     return kbps ? kbps * 1000 : null;
 }
 
+const ENTITIES: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+
+/**
+ * SoundCloud posílá popis jako HTML (odkazy, `&nbsp;`). Karta ho ukazuje jako
+ * text, takže se značky zahodí - vkládat cizí HTML do stránky by byla díra.
+ */
+function PlainText(value: string | null): string {
+    if (!value) return "";
+    return value
+        .replace(/<[^>]*>/g, "")
+        .replace(/&(#?\w+);/g, (match, name: string) => ENTITIES[name.toLowerCase()] ?? match)
+        .trim();
+}
+
 export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; sig: string }) {
     const [hasEverLoaded, setHasEverLoaded] = useState(false);
     const [isBuffering, setIsBuffering] = useState(false);
@@ -332,7 +346,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                         {json.policy === "SNIP" && (
                             <div className="my-2">
                                 <div className="w-full flex flex-row items-start bg-white/20 rounded-full p-2 gap-2">
-                                    <div className="w-5 h-5"><svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#e3e3e3"><path d="M111.91-144q-10.91 0-19.13-4.95Q84.57-153.9 80-162q-5-8-4.5-18t5.5-19l368-614q5-9 13.53-13 8.52-4 17.5-4 8.97 0 17.47 4 8.5 4 13.5 13l368 614q5 9 5.5 19t-4.5 18q-5 8-13 13t-18.91 5H111.91ZM175-216h610L480-724 175-216Zm330.5-58.29q10.5-10.29 10.5-25.5t-10.29-25.71q-10.29-10.5-25.5-10.5t-25.71 10.29q-10.5 10.29-10.5 25.5t10.29 25.71q10.29 10.5 25.5 10.5t25.71-10.29Zm0-120.06Q516-404.7 516-420v-120q0-15.3-10.29-25.65Q495.42-576 480.21-576t-25.71 10.35Q444-555.3 444-540v120q0 15.3 10.29 25.65Q464.58-384 479.79-384t25.71-10.35ZM480-470Z" /></svg></div>
+                                    <div className="w-5 h-5"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#e3e3e3"><path d="M111.91-144q-10.91 0-19.13-4.95Q84.57-153.9 80-162q-5-8-4.5-18t5.5-19l368-614q5-9 13.53-13 8.52-4 17.5-4 8.97 0 17.47 4 8.5 4 13.5 13l368 614q5 9 5.5 19t-4.5 18q-5 8-13 13t-18.91 5H111.91ZM175-216h610L480-724 175-216Zm330.5-58.29q10.5-10.29 10.5-25.5t-10.29-25.71q-10.29-10.5-25.5-10.5t-25.71 10.29q-10.5 10.29-10.5 25.5t10.29 25.71q10.29 10.5 25.5 10.5t25.71-10.29Zm0-120.06Q516-404.7 516-420v-120q0-15.3-10.29-25.65Q495.42-576 480.21-576t-25.71 10.35Q444-555.3 444-540v120q0 15.3 10.29 25.65Q464.58-384 479.79-384t25.71-10.35ZM480-470Z" /></svg></div>
                                     <p className="text-default text-xs">This is only a snippet, the creator have blocked this content in a region where the servers are present.</p>
                                 </div>
                             </div>
@@ -342,7 +356,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                             <h1 className="font-bold text-[20px] leading-6 text-white">{json.title}</h1>
                             <p className="text-white text-xs pt-1">{json.genre ? `${json.genre} ·` : ""} {dayjs(json.display_date).fromNow()}</p>
                             <div className="w-full mt-2 mb-4 text-white bg-black/20 rounded-2xl px-3 py-2">
-                                <p className="text-xs">{json.description}</p>
+                                <p className="text-xs whitespace-pre-line line-clamp-6">{PlainText(json.description)}</p>
                                 <div className="mt-3 flex flex-row items-center gap-2">
                                     <div className="rounded-lg bg-black/20 backdrop-blur-2xl w-full h-[72px] flex flex-col gap-0 items-center justify-center">
                                         <h1 className="font-bold text-lg m-0 p-0">{json.playback_count}</h1>
@@ -371,7 +385,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                                 <Popover isOpen={isQualityOpen} onOpenChange={setIsQualityOpen}>
                                     <Popover.Trigger>
                                         <Button>
-                                            <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" className="fill-accent-foreground"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg>
+                                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" className="fill-accent-foreground"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" /></svg>
                                             download
                                         </Button>
                                     </Popover.Trigger>
