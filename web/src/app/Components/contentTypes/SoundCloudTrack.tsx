@@ -281,7 +281,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                     </div>
 
                     <div>
-                        <div className="relative">
+                        <div className="relative" data-player-frame>
                             {hasEverLoaded && !isBuffering && (
                                 <div className="absolute p-2 w-full h-full z-3 flex flex-row items-end justify-start rounded-b-xl bg-gradient-to-b from-transparent to-black/90">
                                     <MediaControls mediaRef={playerRef} fallbackDuration={json.duration / 1000} />

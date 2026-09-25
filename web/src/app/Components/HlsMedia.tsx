@@ -11,6 +11,7 @@ import { FetchStreamBytes } from "./api";
 import { EstimateBytes, RunQueued, type QueueItem } from "./DownloadQueue";
 import { type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
 import { MediaControls } from "./MediaControls";
+import type { PlayerQuality } from "./PlayerSettings";
 import { AttachMseStream } from "./MsePlayer";
 
 export interface HlsQuality {
@@ -50,6 +51,18 @@ function PlaybackQuality(qualities: HlsQuality[]): HlsQuality | undefined {
         ?? qualities.at(-1);
 }
 
+/** Kvality do menu nastavení: jedna na výšku (h264 přednostně), jen do PLAYBACK_MAX_HEIGHT. */
+function PlaybackQualities(qualities: HlsQuality[]): PlayerQuality[] {
+    const byHeight = new Map<number, HlsQuality>();
+    for (const q of qualities) {
+        if (q.height === null || q.height > PLAYBACK_MAX_HEIGHT) continue;
+        const current = byHeight.get(q.height);
+        if (!current || (!current.codecs?.startsWith("avc1") && q.codecs?.startsWith("avc1"))) byHeight.set(q.height, q);
+    }
+    // qualities jsou z API seřazené od nejlepší, Map drží pořadí vložení
+    return [{ id: "auto", label: "Auto" }, ...[...byHeight.values()].map(q => ({ id: q.id, label: `${q.height}p` }))];
+}
+
 interface VideoPlayerProps {
     sig: string;
     /** `null` = API k assetu metadata neposlalo, přehraje se v kvalitě „auto". */
@@ -72,6 +85,12 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
     const [isOutsideBuffer, setIsOutsideBuffer] = useState(false);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isIdle, setIsIdle] = useState(false);
+    const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+    const [qualityId, setQualityId] = useState("auto");
+    /** Ikona uprostřed po play/pause; `key` restartuje animaci i při stejné ikoně. */
+    const [flash, setFlash] = useState<{ icon: "play" | "pause"; key: number } | null>(null);
+    const loadedAtRef = useRef(0);
+    const settingsClosedAtRef = useRef(0);
 
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -97,19 +116,26 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
         };
     }, [WakeControls]);
 
-    const areControlsHidden = isIdle && isPlaying;
+    const areControlsHidden = isIdle && isPlaying && !isSettingsOpen;
 
-    function Load() {
+    /**
+     * `resume` = přepnutí kvality: nový stream začne od nuly (proxy posílá
+     * segmenty od začátku), takže se jen skočí na původní čas a přehrávač
+     * počká, až tam stahování dojde (ukáže „Buffering…").
+     */
+    function Load(nextQualityId = qualityId, resume?: { time: number; isPaused: boolean }) {
         const element = videoRef.current;
         if (!element) return;
 
-        const playback = PlaybackQuality(stream?.qualities ?? []);
+        const qualities = stream?.qualities ?? [];
+        const playback = qualities.find(q => q.id === nextQualityId) ?? PlaybackQuality(qualities);
 
         detachRef.current?.();
         setError(null);
         setLoadedBytes(0);
         setIsPlayable(false);
         setIsOpen(true);
+        loadedAtRef.current = Date.now();
 
         detachRef.current = AttachMseStream(element, {
             sig,
@@ -118,9 +144,42 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
             codecs: playback?.codecs ?? null,
             duration: stream?.duration ?? undefined,
             onProgress: setLoadedBytes,
-            onPlayable: () => setIsPlayable(true),
+            onPlayable: () => {
+                setIsPlayable(true);
+                if (resume) element.currentTime = resume.time;
+            },
             onError: err => { setError(err.message); setIsOpen(false); },
+            autoplay: !resume?.isPaused,
         });
+    }
+
+    /**
+     * Blikne ikonou při každém play/pause (klik, klávesa, časovač) - kromě
+     * samovolného rozjezdu po načtení a zastavení na konci videa.
+     */
+    function FlashState(icon: "play" | "pause") {
+        const video = videoRef.current;
+        if (!video || video.ended || !video.currentTime || Date.now() - loadedAtRef.current < 1500) return;
+        setFlash({ icon, key: Date.now() });
+    }
+
+    function TogglePlay() {
+        const video = videoRef.current;
+        // klik mimo otevřené nastavení ho jen zavře (pointerdown ho zavřel těsně před tímhle clickem)
+        if (!video || Date.now() - settingsClosedAtRef.current < 300) return;
+        if (video.paused) void video.play(); else video.pause();
+    }
+
+    function ToggleFullscreen() {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void containerRef.current?.requestFullscreen();
+    }
+
+    function ChangeQuality(id: string) {
+        const element = videoRef.current;
+        if (!element || id === qualityId) return;
+        setQualityId(id);
+        Load(id, { time: element.currentTime, isPaused: element.paused });
     }
 
     /**
@@ -143,6 +202,7 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
         // biome-ignore lint/a11y/noStaticElementInteractions: jen ukazuje ovládání, samo nic neovládá
         <div
             ref={containerRef}
+            data-player-frame
             onMouseMove={WakeControls}
             onTouchStart={WakeControls}
             onMouseLeave={() => setIsIdle(true)}
@@ -153,14 +213,30 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
             <video
                 ref={videoRef}
                 playsInline
-                onPlay={() => { setIsPlaying(true); WakeControls(); }}
-                onPause={() => setIsPlaying(false)}
+                onPlay={() => { setIsPlaying(true); WakeControls(); FlashState("play"); }}
+                onPause={() => { setIsPlaying(false); FlashState("pause"); }}
+                // klik do obrazu = play/pause, dvojklik = celá obrazovka (jako YouTube);
+                // dvojklik odešle i dva kliky, ty se navzájem zruší
+                onClick={TogglePlay}
+                onDoubleClick={ToggleFullscreen}
                 onSeeking={CheckOutsideBuffer}
                 onWaiting={CheckOutsideBuffer}
                 onCanPlay={() => setIsOutsideBuffer(false)}
                 onPlaying={() => setIsOutsideBuffer(false)}
                 className={`h-full w-full object-contain ${isPlayable ? "" : "hidden"}`}
             />
+
+            {flash && (
+                <div key={flash.key} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="flex size-16 animate-player-flash items-center justify-center rounded-full bg-black/60">
+                        {flash.icon === "play" ? (
+                            <svg xmlns="http://www.w3.org/2000/svg" height="36px" viewBox="0 -960 960 960" width="36px" aria-hidden="true" className="fill-white"><path d="M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z" /></svg>
+                        ) : (
+                            <svg xmlns="http://www.w3.org/2000/svg" height="36px" viewBox="0 -960 960 960" width="36px" aria-hidden="true" className="fill-white"><path d="M636-228q-29.7 0-50.85-21.15Q564-270.3 564-300v-360q0-29.7 21.15-50.85Q606.3-732 636-732h24q29.7 0 50.85 21.15Q732-689.7 732-660v360q0 29.7-21.15 50.85Q689.7-228 660-228h-24Zm-336 0q-29.7 0-50.85-21.15Q228-270.3 228-300v-360q0-29.7 21.15-50.85Q270.3-732 300-732h24q29.7 0 50.85 21.15Q396-689.7 396-660v360q0 29.7-21.15 50.85Q353.7-228 324-228h-24Z" /></svg>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* pointer-events-none: posuvník pod tím musí jít dál ovládat (třeba vrátit se zpátky) */}
             {isPlayable && isOutsideBuffer && (
@@ -176,7 +252,18 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
 
             {isOpen && isPlayable && (
                 <div className={`absolute right-0 bottom-0 left-0 z-10 bg-gradient-to-b from-transparent to-black/90 p-2 transition-opacity duration-300 ${areControlsHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}>
-                    <MediaControls mediaRef={videoRef} fallbackDuration={stream?.duration ?? undefined} fullscreenRef={containerRef} />
+                    <MediaControls
+                        mediaRef={videoRef}
+                        fallbackDuration={stream?.duration ?? undefined}
+                        fullscreenRef={containerRef}
+                        qualities={stream ? PlaybackQualities(stream.qualities) : undefined}
+                        quality={qualityId}
+                        onQualityChange={ChangeQuality}
+                        onSettingsOpenChange={open => {
+                            setIsSettingsOpen(open);
+                            if (!open) settingsClosedAtRef.current = Date.now();
+                        }}
+                    />
                 </div>
             )}
 
@@ -193,7 +280,7 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
                         </>
                     ) : (
                         <>
-                            <button type="button" aria-label="Play" onClick={Load} className="cursor-pointer transition-transform hover:scale-110">
+                            <button type="button" aria-label="Play" onClick={() => Load()} className="cursor-pointer transition-transform hover:scale-110">
                                 <svg xmlns="http://www.w3.org/2000/svg" height="48px" viewBox="0 -960 960 960" width="48px" aria-hidden="true" className="fill-white"><path d="M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z" /></svg>
                             </button>
                             {error && <p className="max-w-sm rounded-xl bg-danger/80 px-3 py-1 text-xs text-white">{error}</p>}

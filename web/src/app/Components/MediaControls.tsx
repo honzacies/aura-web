@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useState } from "react";
+import { type PlayerQuality, PlayerSettings, StepSpeed } from "./PlayerSettings";
 import { Slider } from "./Slider";
 
 export function FormatTime(totalSeconds: number): string {
@@ -28,9 +29,14 @@ interface MediaControlsProps {
     fallbackDuration?: number;
     /** Co jde na celou obrazovku - celá scéna i s ovládáním, ne holé <video>. Bez něj tlačítko není. */
     fullscreenRef?: RefObject<HTMLElement | null>;
+    /** Kvality do menu nastavení (jen video). */
+    qualities?: PlayerQuality[] | undefined;
+    quality?: string | undefined;
+    onQualityChange?: ((id: string) => void) | undefined;
+    onSettingsOpenChange?: ((isOpen: boolean) => void) | undefined;
 }
 
-export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef }: MediaControlsProps) {
+export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef, qualities, quality, onQualityChange, onSettingsOpenChange }: MediaControlsProps) {
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [mediaDuration, setMediaDuration] = useState(0);
@@ -123,6 +129,8 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef }: Med
                 case "arrowup": volumeBy(0.05); break;
                 case "arrowdown": volumeBy(-0.05); break;
                 case "m": media.muted = !media.muted; break;
+                case ">": StepSpeed(media, 1); break;
+                case "<": StepSpeed(media, -1); break;
                 case "f":
                     if (!fullscreenRef) return;
                     if (document.fullscreenElement) void document.exitFullscreen();
@@ -218,6 +226,13 @@ export function MediaControls({ mediaRef, fallbackDuration, fullscreenRef }: Med
                             onChange={ChangeVolume}
                         />
                     </div>
+                    <PlayerSettings
+                        mediaRef={mediaRef}
+                        qualities={qualities}
+                        quality={quality}
+                        onQualityChange={onQualityChange}
+                        onOpenChange={onSettingsOpenChange}
+                    />
                     {fullscreenRef && (
                         <button type="button" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={ToggleFullscreen} className="cursor-pointer flex items-center justify-center shrink-0">
                             {isFullscreen ? (

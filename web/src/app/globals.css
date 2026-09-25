@@ -65,6 +65,20 @@
       transform: scale(0.94);
     }
   }
+
+  /* Ikona play/pause uprostřed videa po kliknutí (jako YouTube): zvětší se a zmizí */
+  --animate-player-flash: player-flash 500ms ease-out forwards;
+
+  @keyframes player-flash {
+    from {
+      opacity: 1;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.6);
+    }
+  }
 }
 
 .slider-track[data-fill-start="true"] {

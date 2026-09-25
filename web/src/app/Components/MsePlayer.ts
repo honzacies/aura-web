@@ -27,6 +27,8 @@ export interface MseOptions {
     onProgress?: (bytes: number) => void;
     onPlayable?: () => void;
     onError?: (error: Error) => void;
+    /** false = po načtení nechat stát (přepnutí kvality u pozastaveného videa). */
+    autoplay?: boolean;
 }
 
 function SplitCodecs(codecs: string | null): { video: string; audio: string } {
@@ -180,6 +182,7 @@ export function AttachMseStream(video: HTMLVideoElement, options: MseOptions): (
         if (announcedPlayable) return;
         announcedPlayable = true;
         options.onPlayable?.();
+        if (options.autoplay === false) return;
         void video.play().catch(() => { /* autoplay může být zakázaný, ovládání zůstává */ });
     };
     video.addEventListener("canplay", OnCanPlay);
