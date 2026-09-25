@@ -6,7 +6,7 @@
  */
 
 import { Button, Popover, Spinner } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FetchStreamBytes } from "./api";
 import { EstimateBytes, RunQueued, type QueueItem } from "./DownloadQueue";
 import { type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
@@ -34,6 +34,9 @@ export interface HlsStream {
  * ~150 MB limit SourceBufferu v Chromu. Plnou kvalitu dává stažení.
  */
 const PLAYBACK_MAX_HEIGHT = 1080;
+
+/** Jak dlouho bez pohybu myši, než se ovládání přes hrající video schová. */
+const CONTROLS_IDLE_MS = 2500;
 
 /** Zvuk bitrate v masteru neudává - typická hodnota jen pro odhad velikosti ve frontě. */
 const AUDIO_BITRATE_ESTIMATE = 128_000;
@@ -67,13 +70,34 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
     const [loadedBytes, setLoadedBytes] = useState(0);
     const [error, setError] = useState<string | null>(null);
     const [isOutsideBuffer, setIsOutsideBuffer] = useState(false);
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [isIdle, setIsIdle] = useState(false);
 
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const detachRef = useRef<(() => void) | null>(null);
+    const idleTimerRef = useRef<number | undefined>(undefined);
 
     // Stahování musí skončit i při odchodu z komponenty, ne až samo doběhne.
     useEffect(() => () => { detachRef.current?.(); detachRef.current = null; }, []);
+
+    /** Ovládání se schová po chvíli bez myši/klávesnice - ale jen když video hraje. */
+    const WakeControls = useCallback(() => {
+        setIsIdle(false);
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = window.setTimeout(() => setIsIdle(true), CONTROLS_IDLE_MS);
+    }, []);
+
+    // klávesové zkratky (MediaControls) mají ovládání taky ukázat
+    useEffect(() => {
+        document.addEventListener("keydown", WakeControls);
+        return () => {
+            document.removeEventListener("keydown", WakeControls);
+            window.clearTimeout(idleTimerRef.current);
+        };
+    }, [WakeControls]);
+
+    const areControlsHidden = isIdle && isPlaying;
 
     function Load() {
         const element = videoRef.current;
@@ -116,12 +140,21 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
     }
 
     return (
-        <div ref={containerRef} className="relative flex h-full w-full items-center justify-center bg-black/40 [&:fullscreen]:bg-black">
+        // biome-ignore lint/a11y/noStaticElementInteractions: jen ukazuje ovládání, samo nic neovládá
+        <div
+            ref={containerRef}
+            onMouseMove={WakeControls}
+            onTouchStart={WakeControls}
+            onMouseLeave={() => setIsIdle(true)}
+            className={`relative flex h-full w-full items-center justify-center bg-black/40 [&:fullscreen]:bg-black ${areControlsHidden ? "cursor-none" : ""}`}
+        >
             {/* Element musí existovat dřív, než na něj MSE sáhne - proto se jen schovává */}
             {/* biome-ignore lint/a11y/useMediaCaption: titulky zdroje nedodávají */}
             <video
                 ref={videoRef}
                 playsInline
+                onPlay={() => { setIsPlaying(true); WakeControls(); }}
+                onPause={() => setIsPlaying(false)}
                 onSeeking={CheckOutsideBuffer}
                 onWaiting={CheckOutsideBuffer}
                 onCanPlay={() => setIsOutsideBuffer(false)}
@@ -142,7 +175,7 @@ export function VideoPlayer({ sig, stream, index, thumbnail, title }: VideoPlaye
             )}
 
             {isOpen && isPlayable && (
-                <div className="absolute right-0 bottom-0 left-0 z-10 bg-gradient-to-b from-transparent to-black/90 p-2">
+                <div className={`absolute right-0 bottom-0 left-0 z-10 bg-gradient-to-b from-transparent to-black/90 p-2 transition-opacity duration-300 ${areControlsHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}>
                     <MediaControls mediaRef={videoRef} fallbackDuration={stream?.duration ?? undefined} fullscreenRef={containerRef} />
                 </div>
             )}
