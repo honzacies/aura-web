@@ -14,10 +14,13 @@ services:
     env_file:
       - path: .env
         required: false
-    # Přebíjí .env - v produkci token vždycky z kontejneru potoken a YouTube přes WARP.
+    # Přebíjí .env - v produkci token vždycky z kontejneru potoken.
+    # YouTube přes WARP jen když YOUTUBE_PROXY v .env chybí; `YOUTUBE_PROXY=` (prázdné)
+    # = napřímo z IP serveru (YouTube IP WARPu občas bere jako bota). Přepíná se
+    # ve správě aury v Tool Suite, uložení pustí `docker compose up -d`.
     environment:
       YT_SESSION_SERVER: http://potoken:4416
-      YOUTUBE_PROXY: http://warp:1080
+      YOUTUBE_PROXY: ${YOUTUBE_PROXY-http://warp:1080}
     depends_on: [potoken, warp]
     restart: unless-stopped
 

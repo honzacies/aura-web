@@ -39,6 +39,8 @@ export const AuraTool = defineTool({
                                 youtube: {
                                     status: YouTubeHealth(),
                                     poToken: poToken ? `${poToken.slice(0, 20)}…` : "nemám",
+                                    // co běžící proces opravdu používá (compose z .env při startu)
+                                    route: process.env["YOUTUBE_PROXY"] ? `přes proxy (${process.env["YOUTUBE_PROXY"]})` : "napřímo z IP serveru",
                                 },
                             },
                             checks: {
@@ -53,7 +55,7 @@ export const AuraTool = defineTool({
                     env: [
                         { key: "AURA_ACCESS_KEY", secret: true },
                         { key: "HEROHERO_COOKIE", secret: true },
-                        { key: "YT_SESSION_SERVER" },
+                        { key: "YOUTUBE_PROXY" },
                         { key: "YT_SESSION_RELOAD_SECONDS" },
                         { key: "TURNSTILE_SITE_KEY" },
                         { key: "TURNSTILE_SECRET_KEY", secret: true },
