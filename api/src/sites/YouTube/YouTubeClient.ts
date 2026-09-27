@@ -1,4 +1,4 @@
-import { Innertube } from "youtubei.js";
+import { Innertube, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetYouTubeSession } from "./YouTubeSession.js";
 
@@ -48,6 +48,67 @@ function GetInnertube(): Promise<Innertube> {
             throw err;
         });
     return innertube;
+}
+
+/**
+ * Diagnostika ze správy (Tool Suite): který klient Innertube projde bot
+ * kontrolou z které trasy. Lokálně (domácí IP) YouTube bota neřeší, takže se
+ * to dá zjistit jen na serveru. Běží na pozadí - agent Tool Suite čeká na
+ * akci jen 5 s; výsledek je v `ProbeResult()`.
+ */
+const PROBE_CLIENTS: Types.InnerTubeClient[] = ["IOS", "WEB", "MWEB", "ANDROID", "ANDROID_VR", "TV", "TV_SIMPLY", "TV_EMBEDDED", "WEB_EMBEDDED"];
+const PROBE_ROUTES: Array<[label: string, proxy: string | undefined]> = [["napřímo", undefined], ["WARP", "http://warp:1080"]];
+const PROBE_VIDEO = "jNQXAC9IVRw"; // „Me at the zoo" - existuje odjakživa
+
+let probe: { running: boolean; at: string | null; lines: string[] } = { running: false, at: null, lines: [] };
+
+export function ProbeResult() {
+    return probe;
+}
+
+export function StartClientProbe(): boolean {
+    if (probe.running) return false;
+    probe = { running: true, at: null, lines: [] };
+    void RunClientProbe().finally(() => {
+        probe.running = false;
+        probe.at = new Date().toISOString();
+    });
+    return true;
+}
+
+async function RunClientProbe() {
+    const session = await GetYouTubeSession().catch(() => null);
+    probe.lines.push(`PoToken: ${session ? "ano" : "ne"}`);
+
+    for (const [route, proxy] of PROBE_ROUTES) {
+        let yt: Innertube;
+        try {
+            yt = await Innertube.create({
+                retrieve_player: false,
+                // trasa natvrdo pro test - nezávisle na YOUTUBE_PROXY běžícího API
+                fetch: (input, init) => fetch(input, { ...init, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit),
+                ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
+            });
+        } catch (err: any) {
+            probe.lines.push(`${route}: session nejde založit (${err?.message ?? err})`);
+            continue;
+        }
+
+        for (const client of PROBE_CLIENTS) {
+            try {
+                const info = await yt.getBasicInfo(PROBE_VIDEO, { client });
+                const status = info.playability_status?.status ?? "?";
+                const formats = (info.streaming_data?.adaptive_formats ?? []) as any[];
+                const direct = formats.filter(f => f.url).length;
+                const ciphered = formats.length - direct;
+                probe.lines.push(status === "OK"
+                    ? `${route} ${client}: OK (url ${direct}, šifrované ${ciphered}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`
+                    : `${route} ${client}: ${status} - ${info.playability_status?.reason ?? ""}`);
+            } catch (err: any) {
+                probe.lines.push(`${route} ${client}: chyba - ${String(err?.message ?? err).slice(0, 80)}`);
+            }
+        }
+    }
 }
 
 /** watch?v=<id>, youtu.be/<id>, /shorts/<id> -> <id> */

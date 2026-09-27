@@ -82,6 +82,7 @@
   button:hover:not(:disabled) { filter: brightness(1.15); }
   button:disabled { opacity: .5; cursor: default; }
   .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .probe { margin: 0; font: 11px/1.5 ui-monospace, "JetBrains Mono", monospace; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
   .toast { font-size: 13px; min-height: 1.5em; }
   .toast.ok { color: var(--ok); }
   .toast.error { color: var(--err); }
@@ -141,6 +142,8 @@
           <dt>PoToken</dt><dd data-text="services.youtube.poToken"></dd>
           <dt>Provoz</dt><dd data-text="services.youtube.route"></dd>
         </dl>
+        <div><button data-action="probeYouTubeClients">Otestovat YouTube klienty</button></div>
+        <pre class="probe" data-text="services.youtube.probe"></pre>
       </div>
     </div>
   </section>

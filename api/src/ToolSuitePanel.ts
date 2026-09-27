@@ -3,6 +3,7 @@ import { HeroHeroCli, SeshManager, SoundCloudCli } from "../index.js";
 import { createHandler, createPreview, defineTool, ui } from "./sdk/tool-suite.js";
 import { HeroHeroHealth, SoundCloudHealth, YouTubeHealth } from "./ServiceHealth.js";
 import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
+import { ProbeResult, StartClientProbe } from "./sites/YouTube/YouTubeClient.js";
 
 /**
  * Správa aury v Tool Suite - celá stránka je v `panel.html` (HTML/CSS/JS),
@@ -13,6 +14,14 @@ import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
  * proces - když nesedí s .env, služba ještě nebyla reloadnutá.
  */
 const Present = (key: string) => Boolean(process.env[key]);
+
+/** Výsledek testu YouTube klientů jako text pro <pre> ve správě. */
+function ProbeText(): string {
+    const { running, at, lines } = ProbeResult();
+    if (!running && !at) return "zatím nespuštěno";
+    const head = running ? "běží…" : `hotovo ${new Date(at!).toLocaleTimeString("cs-CZ")}`;
+    return [head, ...lines].join("\n");
+}
 
 // čte se při každém načtení panelu - úprava panel.html nepotřebuje restart
 const PANEL_HTML = new URL("./panel.html", import.meta.url);
@@ -41,6 +50,7 @@ export const AuraTool = defineTool({
                                     poToken: poToken ? `${poToken.slice(0, 20)}…` : "nemám",
                                     // co běžící proces opravdu používá (compose z .env při startu)
                                     route: process.env["YOUTUBE_PROXY"] ? `přes proxy (${process.env["YOUTUBE_PROXY"]})` : "napřímo z IP serveru",
+                                    probe: ProbeText(),
                                 },
                             },
                             checks: {
@@ -66,6 +76,10 @@ export const AuraTool = defineTool({
         },
     ],
     actions: {
+        probeYouTubeClients: () =>
+            StartClientProbe()
+                ? "Test běží (~30 s), výsledek se objeví u YouTube."
+                : "Test už běží, počkej na výsledek.",
         refreshClientId: async () => {
             const id = await SoundCloudCli.getClientId();
             return id ? `Nové client_id: ${id.slice(0, 8)}…` : "Nepodařilo se získat.";
