@@ -7,9 +7,10 @@ import { Upstream } from "../../utils/Upstream.js";
  * (ověřeno: nepomůžou menší bloky, `&range=` v URL ani čerstvá session).
  * Stejné řešení má cobalt - `getYouTubeSession()` POSTuje na `/get_pot`.
  *
- * Token generuje BotGuard, což je samostatná služba (např. bgutil pot
- * provider); tenhle soubor je jen její klient. Bez `YT_SESSION_SERVER`
- * se nic nerozbije, jen platí ten 16MB strop.
+ * Token generuje BotGuard v samostatné službě - v produkci kontejner `potoken`
+ * z compose aury (PoTokenServer.ts), jinak třeba bgutil pot provider; tenhle
+ * soubor je jen její klient. Bez `YT_SESSION_SERVER` se nic nerozbije, jen
+ * se jede bez tokenu.
  */
 
 const RELOAD_INTERVAL_MS = Number(process.env["YT_SESSION_RELOAD_SECONDS"] ?? 900) * 1000;
@@ -26,15 +27,7 @@ let inFlight: Promise<YouTubeSession | null> | null = null;
 
 async function Fetch(): Promise<YouTubeSession | null> {
     const server = process.env["YT_SESSION_SERVER"];
-    if (!server) {
-        // Pokus: token přímo tady přes bgutils-js (PoToken.ts), jen na výslovné zapnutí
-        if (process.env["YT_LOCAL_PO_TOKEN"] !== "1") return null;
-        // dynamicky - jsdom je velký a bez přepínače se nemá vůbec načítat
-        return import("./PoToken.js").then(m => m.GenerateLocalSession()).catch(err => {
-            console.error("YouTube session: lokální PO token selhal:", err?.message ?? err);
-            return null;
-        });
-    }
+    if (!server) return null;
 
     const res = await Upstream(new URL("/get_pot", server), { method: "POST" }).catch(() => null);
     if (!res || !res.ok) {

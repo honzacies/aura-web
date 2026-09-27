@@ -14,4 +14,44 @@ services:
     env_file:
       - path: .env
         required: false
+    # Přebíjí .env - v produkci token vždycky z kontejneru potoken a YouTube přes WARP.
+    environment:
+      YT_SESSION_SERVER: http://potoken:4416
+      YOUTUBE_PROXY: http://warp:1080
+    depends_on: [potoken, warp]
     restart: unless-stopped
+
+  # PO token (BotGuard přes bgutils-js) - izolovaně od API: spouští JS od Googlu,
+  # proto nedostane .env aury a nemá žádný port ven (Safe Test 2026-09-27).
+  potoken:
+    build: ./api
+    command: ["bun", "src/sites/YouTube/PoTokenServer.ts"]
+    environment:
+      YOUTUBE_PROXY: http://warp:1080
+    depends_on: [warp]
+    restart: unless-stopped
+
+  # Cloudflare WARP jako HTTP/SOCKS5 proxy na :1080 - jen pro tenhle projekt.
+  # Žádné `ports`: vidí ho jen api a potoken v síti aury, zbytek serveru jede
+  # dál přes vlastní IP. NET_ADMIN + tun zařízení potřebuje jen tenhle kontejner.
+  # Verze připnutá (WARP 2026.7.1377.0, GOST 2.12.0); aktualizovat ručně.
+  warp:
+    image: caomingjun/warp:2026.7.1377.0-2.12.0
+    device_cgroup_rules:
+      - "c 10:200 rwm"
+    environment:
+      WARP_SLEEP: 2
+    cap_add:
+      - MKNOD
+      - AUDIT_WRITE
+      - NET_ADMIN
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv4.conf.all.src_valid_mark=1
+    volumes:
+      # registrace WARP klienta - bez volume by se registroval při každém startu
+      - warp-data:/var/lib/cloudflare-warp
+    restart: unless-stopped
+
+volumes:
+  warp-data:

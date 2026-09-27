@@ -8,8 +8,10 @@ import { Upstream } from "../../utils/Upstream.js";
 import type { YouTubeSession } from "./YouTubeSession.js";
 
 /**
- * PO token vyrobený přímo tady přes bgutils-js - bez externího session
- * serveru (YT_SESSION_SERVER). Pokus, ne produkce (2026-09-27).
+ * PO token přes bgutils-js. Běží JEN v samostatném kontejneru `potoken`
+ * (PoTokenServer.ts), ne v API: spouští JS od Googlu a dává jsdom `window`
+ * na globalThis - v API by viděl secrety z .env a mátl knihovny, že běží
+ * v prohlížeči (Safe Test 2026-09-27). API si token bere přes YT_SESSION_SERVER.
  *
  * Postup podle bgutils-js 4 (README "Research"):
  *  1. výzva BotGuardu (Create) - interpreter JS + bytecode program,
@@ -57,7 +59,8 @@ export async function GenerateLocalSession(): Promise<YouTubeSession> {
 
     EnsureDom();
 
-    const challenge = await getChallenge({ requestKey: REQUEST_KEY, fetchFunction: fetch });
+    // přes Upstream = přes WARP jako zbytek provozu na Google (a s timeoutem)
+    const challenge = await getChallenge({ requestKey: REQUEST_KEY, fetchFunction: Upstream as typeof fetch });
     const interpreter = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
     if (!interpreter || !challenge.program || !challenge.globalName) {
         throw new Error("BotGuard výzva nemá interpreter nebo program");
@@ -74,7 +77,7 @@ export async function GenerateLocalSession(): Promise<YouTubeSession> {
     const webPoSignalOutput: WebPoSignalOutput = [];
     const botguardResponse = await botguard.snapshot({ webPoSignalOutput });
 
-    const itResponse = await fetch(buildURL("GenerateIT", true), {
+    const itResponse = await Upstream(buildURL("GenerateIT", true), {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify([REQUEST_KEY, botguardResponse]),
