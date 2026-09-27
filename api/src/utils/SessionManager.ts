@@ -5,7 +5,7 @@
  * ustřihne spodní bajt, takže z 32 slov vznikne 32 bajtů s výrazně nižší
  * entropií, než to na první pohled vypadá. Uint8Array je tady to správné.
  */
-export function GenerateSessionKey(): string {
+function GenerateSessionKey(): string {
     return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
 }
 
@@ -14,6 +14,13 @@ export class SessionManager {
 
     constructor() {
         this.sessions = new Map<string, any>();
+    }
+
+    /** Uloží data pod nový náhodný sig a vrátí ho (platí 5 minut). */
+    create(data: any): string {
+        const key = GenerateSessionKey();
+        this.saveSession(key, data);
+        return key;
     }
 
     saveSession(key: string, data: any): void {

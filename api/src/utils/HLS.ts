@@ -239,6 +239,21 @@ function BuildContentDisposition(filename: string): string {
 }
 
 /**
+ * Hlavičky každé /stream odpovědi (i hijacknuté, kam @fastify/cors nesahá).
+ * `filename` je i s příponou.
+ */
+export function StreamHeaders(mimeType: string, filename?: string, length?: string | number | null): Record<string, string> {
+    const headers: Record<string, string> = {
+        "Content-Type": mimeType,
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
+    };
+    if (length) headers["Content-Length"] = String(length);
+    if (filename) headers["Content-Disposition"] = BuildContentDisposition(filename);
+    return headers;
+}
+
+/**
  * Propustí cizí odpověď rovnou klientovi, aniž by ji celou naparkovala
  * v paměti. Content-Length přebíráme z originálu, takže hráč zná velikost
  * hned a nevidí chunked přenos.
@@ -249,13 +264,7 @@ export function StreamThrough(
     mimeType: string,
     filename?: string,
 ): FastifyReply {
-    const length = source.headers.get("content-length");
-
-    reply.header("Content-Type", mimeType);
-    if (length) reply.header("Content-Length", length);
-    reply.header("Access-Control-Allow-Origin", "*");
-    reply.header("Cache-Control", "no-store");
-    if (filename) reply.header("Content-Disposition", BuildContentDisposition(filename));
+    reply.headers(StreamHeaders(mimeType, filename, source.headers.get("content-length")));
 
     // Fastify umí web ReadableStream poslat rovnou (viz kReply send: getReader)
     return reply.send(source.body);
@@ -342,15 +351,8 @@ export async function PipeSegments(
 
             if (!reply.raw.headersSent) {
                 const mimeType = options.mimeType ?? SniffMimeType(data);
-                const responseHeaders: Record<string, string> = {
-                    "Content-Type": mimeType,
-                    "Access-Control-Allow-Origin": "*",
-                    "Cache-Control": "no-store",
-                };
-                if (options.filename) {
-                    responseHeaders["Content-Disposition"] = BuildContentDisposition(`${options.filename}.${ExtensionFor(mimeType)}`);
-                }
-                reply.raw.writeHead(200, responseHeaders);
+                const filename = options.filename ? `${options.filename}.${ExtensionFor(mimeType)}` : undefined;
+                reply.raw.writeHead(200, StreamHeaders(mimeType, filename));
             }
 
             if (reply.raw.destroyed) break;

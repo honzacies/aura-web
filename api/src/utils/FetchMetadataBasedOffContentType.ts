@@ -10,6 +10,11 @@ export interface ExtractorResult {
     err?: string;
 }
 
+/** Neúspěch extraktoru - `err` je kód pro web (`err.…`). */
+export function ExtractFailed(err: string): ExtractorResult {
+    return { res: null, key: null, err };
+}
+
 export async function FetchMetadataBasedOffContentType(
     contentType: string,
     url: string,
@@ -27,5 +32,5 @@ export async function FetchMetadataBasedOffContentType(
         return await YouTubeVideoExtractor(url);
     }
 
-    return { res: null, key: null, err: "err.unsupported_content_type" };
+    return ExtractFailed("err.unsupported_content_type");
 }

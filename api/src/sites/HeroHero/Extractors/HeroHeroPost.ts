@@ -1,7 +1,7 @@
 import { FastifyReply } from "fastify";
 import { HeroHero, IsHeroHeroError } from "../HeroHeroClient.js";
 import { HeroHeroCli, SeshManager } from "../../../../index.js";
-import { GenerateSessionKey } from "../../../utils/SessionManager.js";
+import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream, type PublicStreamParts, type SessionStream } from "../../../utils/HLSStreams.js";
 
 /** Typy assetů, ze kterých umíme dostat HLS stream. */
@@ -55,12 +55,12 @@ function SanitizePost(post: any): any {
  */
 export default async function HeroHeroPostExtractor(
     url: string,
-): Promise<{ res: object | null; key: string | null; err?: string }> {
+): Promise<ExtractorResult> {
     const postId = HeroHero.ExtractPostId(url);
-    if (!postId) return { res: null, key: null, err: "err.herohero_invalid_post_url" };
+    if (!postId) return ExtractFailed("err.herohero_invalid_post_url");
 
     const post = await HeroHeroCli.getPost(postId);
-    if (IsHeroHeroError(post)) return { res: null, key: null, err: `err.${post}` };
+    if (IsHeroHeroError(post)) return ExtractFailed(`err.${post}`);
 
     const assets: any[] = Array.isArray(post.assets) ? post.assets : [];
     const publicStreams: HeroHeroPublicStream[] = [];
@@ -105,11 +105,10 @@ export default async function HeroHeroPostExtractor(
     // nebo obrázky. To není chyba, galerie je zvládne vykreslit z metadat;
     // chybí až když v postu není vůbec nic.
     if (assets.length === 0) {
-        return { res: null, key: null, err: "err.herohero_no_assets" };
+        return ExtractFailed("err.herohero_no_assets");
     }
 
-    const key = GenerateSessionKey();
-    SeshManager.saveSession(key, {
+    const key = SeshManager.create({
         content: "HeroHeroPost",
         postId,
         title: post.title ?? null,

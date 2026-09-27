@@ -1,5 +1,5 @@
 import { SeshManager, SoundCloudCli } from "../../../../index.js";
-import { GenerateSessionKey } from "../../../utils/SessionManager.js";
+import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
 
 interface PlaylistTrack {
     id: number;
@@ -12,11 +12,11 @@ interface PlaylistTrack {
  * web si pro každou řekne o vlastní sig přes /download (sig platí 5 min, dlouhý
  * playlist by ve frontě vypršel), takže session playlistu nic nestreamuje.
  */
-export default async function SoundCloudPlaylistExtractor(url: string) {
+export default async function SoundCloudPlaylistExtractor(url: string): Promise<ExtractorResult> {
     const res = await SoundCloudCli.requestStartDownloadTransaction(url);
 
     if (typeof res === "string" || !res) {
-        return { res: null, key: null, err: `err.${typeof res === "string" ? res : "soundcloud_invalid_content_url"}` };
+        return ExtractFailed(`err.${typeof res === "string" ? res : "soundcloud_invalid_content_url"}`);
     }
 
     // Pahýly `{ id, kind }` (bez názvu) doplnit plnými detaily, pořadí zůstává podle playlistu.
@@ -25,8 +25,7 @@ export default async function SoundCloudPlaylistExtractor(url: string) {
     const filled = new Map((await SoundCloudCli.fetchTracks(stubIds)).map((t) => [t.id, t]));
     res.tracks = tracks.map((t) => (t.title ? t : filled.get(t.id))).filter(Boolean);
 
-    const key = GenerateSessionKey();
-    SeshManager.saveSession(key, { content: "SoundCloudPlaylist", codecs: [] });
+    const key = SeshManager.create({ content: "SoundCloudPlaylist", codecs: [] });
 
     return { res: res, key: key };
 }

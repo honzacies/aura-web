@@ -1,8 +1,9 @@
 import { FastifyReply } from "fastify";
 import { SeshManager } from "../../../../index.js";
-import { GenerateSessionKey } from "../../../utils/SessionManager.js";
+import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
 import { ChunkedStream } from "../../../utils/ChunkedStream.js";
 import { Upstream } from "../../../utils/Upstream.js";
+import { StreamHeaders } from "../../../utils/HLS.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
 import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
 
@@ -18,20 +19,19 @@ import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from
  */
 export default async function YouTubeVideoExtractor(
     url: string,
-): Promise<{ res: object | null; key: string | null; err?: string }> {
+): Promise<ExtractorResult> {
     const videoId = ExtractVideoId(url);
-    if (!videoId) return { res: null, key: null, err: "err.youtube_invalid_url" };
+    if (!videoId) return ExtractFailed("err.youtube_invalid_url");
 
     const info = await GetVideoInfo(videoId);
-    if (IsYouTubeError(info)) return { res: null, key: null, err: `err.${info}` };
+    if (IsYouTubeError(info)) return ExtractFailed(`err.${info}`);
 
     const { hlsManifestUrl, video, audio, ...meta } = info;
 
     if (hlsManifestUrl) {
         const loaded = await LoadHlsStream(hlsManifestUrl, 0);
         if (loaded) {
-            const key = GenerateSessionKey();
-            SeshManager.saveSession(key, { content: "YouTubeVideo", title: info.title, streams: [loaded.session] });
+            const key = SeshManager.create({ content: "YouTubeVideo", title: info.title, streams: [loaded.session] });
             return {
                 res: { video: meta, stream: { index: 0, duration: info.duration, ...loaded.public } },
                 key,
@@ -39,10 +39,9 @@ export default async function YouTubeVideoExtractor(
         }
     }
 
-    if (video.length === 0) return { res: null, key: null, err: "err.youtube_no_streams" };
+    if (video.length === 0) return ExtractFailed("err.youtube_no_streams");
 
-    const key = GenerateSessionKey();
-    SeshManager.saveSession(key, { content: "YouTubeVideo", videoId, title: info.title, video, audio });
+    const key = SeshManager.create({ content: "YouTubeVideo", videoId, title: info.title, video, audio });
 
     return {
         res: {
@@ -119,11 +118,6 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     const url = await ResolveUrl(target, Refresh);
     if (!url) return reply.code(502).send({ err: "err.youtube_stream_unavailable" });
 
-    reply.header("Content-Type", target.mimeType.split(";")[0] ?? "application/octet-stream");
-    reply.header("Content-Length", String(target.size));
-    reply.header("Access-Control-Allow-Origin", "*");
-    reply.header("Cache-Control", "no-store");
-    reply.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
-
+    reply.headers(StreamHeaders(target.mimeType.split(";")[0] ?? "application/octet-stream", name, target.size));
     return reply.send(ChunkedStream(url, target.size, Refresh));
 }

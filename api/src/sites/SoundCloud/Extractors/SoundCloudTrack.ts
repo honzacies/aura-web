@@ -2,7 +2,7 @@ import { Upstream } from "../../../utils/Upstream.js";
 import { FastifyReply } from "fastify";
 import { UserAgent } from "../../../../exports.js";
 import { SeshManager, SoundCloudCli } from "../../../../index.js";
-import { GenerateSessionKey } from "../../../utils/SessionManager.js";
+import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
 import { PipeHLS, StreamThrough } from "../../../utils/HLS.js";
 
 interface Transcoding {
@@ -15,16 +15,15 @@ interface Transcoding {
 /** Od nejlepšího k nejhoršímu - podle toho se vybírá `quality: "auto"`. */
 const PRESET_RANKING = ["aac_256k", "aac_160k", "aac_96k", "mp3_1_0", "mp3_0_1", "mp3_0_0", "opus_0_0"];
 
-export default async function SoundCloudTrackExtractor(url: string) {
+export default async function SoundCloudTrackExtractor(url: string): Promise<ExtractorResult> {
     const res = await SoundCloudCli.requestStartDownloadTransaction(url);
 
     // requestStartDownloadTransaction vrací při chybě string, ne objekt.
     if (typeof res === "string" || !res || !res.media?.transcodings) {
-        return { res: null, key: null, err: `err.${typeof res === "string" ? res : "soundcloud_invalid_content_url"}` };
+        return ExtractFailed(`err.${typeof res === "string" ? res : "soundcloud_invalid_content_url"}`);
     }
 
-    const key = GenerateSessionKey();
-    SeshManager.saveSession(key, {
+    const key = SeshManager.create({
         content: "SoundCloudTrack",
         codecs: res.media.transcodings,
         trackAuthorization: res.track_authorization,
