@@ -4,9 +4,8 @@ import { Avatar, Button, Popover, Spinner } from "@heroui/react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useEffect, useRef, useState } from "react";
-import { FetchStreamBlob, FetchStreamBytes } from "../api";
-import { RemuxAudio, SaveBlob, type TrackInput } from "../Ffmpeg";
-import { EstimateBytes, RunQueued } from "../DownloadQueue";
+import { FetchStreamBlob } from "../api";
+import { ArtworkUrl, DownloadSoundCloudTrack, IsDownloadable, PRESET_LABELS } from "./SoundCloudDownload";
 import { MediaControls, PlayFlash } from "../MediaControls";
 import { MaterialIcon } from "../PlayerIcons";
 import { useCoverGradient } from "../useCoverGradient";
@@ -138,29 +137,6 @@ export interface SoundCloudTrack {
     user: SoundCloudUser;
 }
 
-const PRESET_LABELS: Record<string, string> = {
-    aac_160k: "AAC 160kbps",
-    aac_96k: "AAC 96kbps",
-    mp3_1_0: "MP3 128kbps",
-    mp3_0_1: "MP3 128kbps",
-    mp3_0_0: "MP3 128kbps",
-};
-
-/**
- * Co jde nabídnout ke stažení. `abr_sq` je master playlist (`audio/mpegurl`)
- * přepínající mezi stejnými AAC variantami - anonymnímu klientovi ho SoundCloud
- * nevydá (404), takže by stažení vždycky spadlo.
- */
-function IsDownloadable(t: Transcoding): boolean {
-    return t.format.protocol === "hls" && !t.format.mime_type.includes("mpegurl");
-}
-
-/** aac_160k -> 160 kbit/s, mp3_* -> 128 kbit/s. Jen pro odhad velikosti ve frontě. */
-function PresetBitrate(preset: string): number | null {
-    const kbps = Number(preset.match(/_(\d+)k$/)?.[1]) || (preset.startsWith("mp3") ? 128 : 0);
-    return kbps ? kbps * 1000 : null;
-}
-
 const ENTITIES: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
 /**
@@ -186,7 +162,7 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
     const playerRef = useRef<HTMLAudioElement>(null);
     const settingsClosedAtRef = useRef(0);
 
-    const artworkUrl = json.artwork_url ? json.artwork_url.replace("-large", "-t500x500") : "";
+    const artworkUrl = ArtworkUrl(json);
 
     const { imgRef, gradientCSS } = useCoverGradient(artworkUrl);
 
@@ -232,55 +208,10 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
         if (audio.paused) void audio.play(); else audio.pause();
     }
 
-    /** Obal se přibalí do tagů; když ho CDN nepustí přes CORS, jde se bez něj. */
-    async function FetchCover(): Promise<TrackInput | undefined> {
-        if (!artworkUrl) return undefined;
-        try {
-            const res = await fetch(artworkUrl);
-            if (!res.ok) return undefined;
-            const buffer = new Uint8Array(await res.arrayBuffer());
-            const ext = res.headers.get("Content-Type")?.includes("png") ? "png" : "jpg";
-            return { data: buffer, ext };
-        } catch {
-            return undefined;
-        }
-    }
-
     /** Průběh ukazuje fronta vpravo dole - karta jen stahování spustí. */
     function Download(preset: string) {
         setIsQualityOpen(false);
-
-        const estimate = EstimateBytes(PresetBitrate(preset), json.duration / 1000);
-
-        void RunQueued(json.title, "soundcloud", [{ kind: "audio", estimate }], async ({ report, progress, signal }) => {
-            report({ phase: "downloading" });
-            const [audio, cover] = await Promise.all([
-                FetchStreamBytes({ key: sig, mode: "audio", quality: preset, signal }, bytes => progress("audio", bytes)),
-                FetchCover(),
-            ]);
-            progress("audio", audio.data.length, true);
-            signal.throwIfAborted();
-
-            report({ phase: "remuxing", ratio: 0 });
-            const blob = await RemuxAudio(
-                { data: audio.data, ext: audio.ext },
-                {
-                    cover,
-                    tags: {
-                        title: json.title,
-                        artist: json.publisher_metadata?.artist || json.user.username,
-                        album: json.publisher_metadata?.album_title || undefined,
-                        genre: json.genre || undefined,
-                        date: json.display_date?.slice(0, 4),
-                        comment: json.permalink_url,
-                    },
-                    onProgress: ratio => report({ ratio }),
-                },
-            );
-
-            report({ phase: "saving" });
-            SaveBlob(blob, `${json.title}.m4a`);
-        });
+        void DownloadSoundCloudTrack(json, preset, async () => ({ track: json, sig }));
     }
 
     return (

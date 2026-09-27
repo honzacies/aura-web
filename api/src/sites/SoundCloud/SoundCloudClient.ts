@@ -104,6 +104,25 @@ export class SoundCloud {
         return clientId;
     }
 
+    /**
+     * Plné detaily skladeb podle id. Playlist z /resolve má kompletní jen prvních
+     * ~5 skladeb, zbytek jsou pahýly `{ id, kind }` — doplní se tady, po 50 (limit API).
+     * Chybějící/nedostupné skladby se prostě nevrátí.
+     */
+    async fetchTracks(ids: number[]): Promise<Record<string, unknown>[]> {
+        if (!this.Instance.id || !ids.length) return [];
+        const out: Record<string, unknown>[] = [];
+        for (let i = 0; i < ids.length; i += 50) {
+            const u = new URL("https://api-v2.soundcloud.com/tracks");
+            u.searchParams.set("ids", ids.slice(i, i + 50).join(","));
+            u.searchParams.set("client_id", this.Instance.id);
+            const res = await Upstream(u).catch(() => null);
+            const batch = res?.ok ? await res.json().catch(() => []) : [];
+            if (Array.isArray(batch)) out.push(...batch);
+        }
+        return out;
+    }
+
     /** resolves the track/playlist; null = SoundCloud neodpověděl (síť, timeout) */
     private async resolve(url: string): Promise<Response | null> {
         if (!this.Instance.id) return null;

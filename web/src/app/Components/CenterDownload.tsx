@@ -2,9 +2,10 @@
 import { createPortal } from "react-dom";
 import { Button, CloseButton, FieldError, Form, InputGroup, Spinner, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { API_BASE, GetAccessKeyHeader } from "./api";
+import { PostDownload } from "./api";
 import HeroHeroPost from "./contentTypes/HeroHeroPost";
 import SoundCloudTrack from "./contentTypes/SoundCloudTrack";
+import SoundCloudPlaylist from "./contentTypes/SoundCloudPlaylist";
 import YouTubeVideo from "./contentTypes/YouTubeVideo";
 
 /** Chybové kódy API -> věta pro uživatele. Neznámé kódy spadnou na obecnou hlášku. */
@@ -58,14 +59,9 @@ export default function CenterDownload() {
         setError(null);
 
         try {
-            const res = await fetch(`${API_BASE}/download`, {
-                method: "POST",
-                body: JSON.stringify({ url: url.trim(), mode }),
-                headers: { 'Content-Type': 'application/json', ...GetAccessKeyHeader() },
-            });
-            const json = await res.json().catch(() => null);
+            const { ok, json } = await PostDownload(url.trim(), mode);
 
-            if (!res.ok || !json) {
+            if (!ok || !json) {
                 console.error("Download selhal", json);
                 setError(ERROR_TEXT[json?.err] ?? "Couldn't load this content.");
                 return;
@@ -75,6 +71,8 @@ export default function CenterDownload() {
             // protože bez něj /stream nic nevydá.
             if (json.identifiedContentType === "SoundCloudTrack") {
                 setContent(<SoundCloudTrack key={json.sig} json={json.response} sig={json.sig} />);
+            } else if (json.identifiedContentType === "SoundCloudPlaylist") {
+                setContent(<SoundCloudPlaylist key={json.sig} json={json.response} />);
             } else if (json.identifiedContentType === "HeroHeroPost") {
                 setContent(<HeroHeroPost key={json.sig} json={json.response} sig={json.sig} />);
             } else if (json.identifiedContentType === "YouTubeVideo") {

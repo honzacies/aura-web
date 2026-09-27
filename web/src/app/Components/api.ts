@@ -123,3 +123,14 @@ export async function FetchStreamBlob(
     const { data, type } = await FetchStreamBytes(body, onProgress);
     return { url: URL.createObjectURL(new Blob([data as BlobPart], { type })), type };
 }
+
+/** POST /download — obsah + sig k odkazu. Sdílí to hlavní formulář i playlist (sig pro každou skladbu). */
+// biome-ignore lint/suspicious/noExplicitAny: tvar odpovědi se liší podle contentType, typ si určí karta
+export async function PostDownload(url: string, mode: string): Promise<{ ok: boolean; json: any }> {
+    const res = await fetch(`${API_BASE}/download`, {
+        method: "POST",
+        body: JSON.stringify({ url, mode }),
+        headers: { "Content-Type": "application/json", ...GetAccessKeyHeader() },
+    });
+    return { ok: res.ok, json: await res.json().catch(() => null) };
+}
