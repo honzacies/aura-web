@@ -26,7 +26,15 @@ let inFlight: Promise<YouTubeSession | null> | null = null;
 
 async function Fetch(): Promise<YouTubeSession | null> {
     const server = process.env["YT_SESSION_SERVER"];
-    if (!server) return null;
+    if (!server) {
+        // Pokus: token přímo tady přes bgutils-js (PoToken.ts), jen na výslovné zapnutí
+        if (process.env["YT_LOCAL_PO_TOKEN"] !== "1") return null;
+        // dynamicky - jsdom je velký a bez přepínače se nemá vůbec načítat
+        return import("./PoToken.js").then(m => m.GenerateLocalSession()).catch(err => {
+            console.error("YouTube session: lokální PO token selhal:", err?.message ?? err);
+            return null;
+        });
+    }
 
     const res = await Upstream(new URL("/get_pot", server), { method: "POST" }).catch(() => null);
     if (!res || !res.ok) {
