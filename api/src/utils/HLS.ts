@@ -1,4 +1,4 @@
-import { Upstream } from "./Upstream.js";
+import { Upstream, UPSTREAM_FAILED } from "./Upstream.js";
 import { FastifyReply } from "fastify";
 import { UserAgent } from "../../exports.js";
 
@@ -363,7 +363,7 @@ export async function PipeSegments(
     } catch (err) {
         console.error("HLS: pipe selhal po hijacku:", err);
     } finally {
-        if (!reply.raw.headersSent) reply.raw.writeHead(502, { "Access-Control-Allow-Origin": "*" });
+        if (!reply.raw.headersSent) reply.raw.writeHead(UPSTREAM_FAILED, { "Access-Control-Allow-Origin": "*" });
         if (!reply.raw.writableEnded) reply.raw.end();
     }
 
@@ -379,10 +379,10 @@ export async function PipeHLS(
     const headers = { "User-Agent": UserAgent, ...(options.headers ?? {}) };
 
     const playlist = await FetchPlaylist(playlistUrl, headers);
-    if (!playlist) return reply.code(502).send({ err: "err.hls_playlist_unreachable" });
+    if (!playlist) return reply.code(UPSTREAM_FAILED).send({ err: "err.hls_playlist_unreachable" });
 
     const { initUrl, segments } = ParseMediaPlaylist(playlist, playlistUrl);
-    if (segments.length === 0) return reply.code(502).send({ err: "err.hls_playlist_empty" });
+    if (segments.length === 0) return reply.code(UPSTREAM_FAILED).send({ err: "err.hls_playlist_empty" });
 
     return PipeSegments(initUrl ? [initUrl, ...segments] : segments, reply, options);
 }

@@ -2,6 +2,14 @@
 const UPSTREAM_TIMEOUT_MS = 15_000;
 
 /**
+ * Status pro „cizí služba selhala" (YouTube, SoundCloud, HeroHero, CDN).
+ * NE 502: Cloudflare u 502/504 z originu zahodí tělo a pošle vlastní stránku
+ * („error code: 502"), takže by web nikdy nedostal náš `err` kód a ukázal jen
+ * obecnou chybu. 424 Failed Dependency Cloudflare propustí beze změny.
+ */
+export const UPSTREAM_FAILED = 424;
+
+/**
  * Provoz na YouTube/Google jde přes Cloudflare WARP (kontejner `warp`
  * v compose aury, HTTP proxy), ostatní (SoundCloud, HeroHero) napřímo.
  * Podepsané URL googlevideo jsou vázané na IP, která si je vyžádala - proto

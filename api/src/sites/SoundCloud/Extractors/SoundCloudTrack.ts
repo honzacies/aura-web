@@ -1,4 +1,4 @@
-import { Upstream } from "../../../utils/Upstream.js";
+import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { FastifyReply } from "fastify";
 import { UserAgent } from "../../../../exports.js";
 import { SeshManager, SoundCloudCli } from "../../../../index.js";
@@ -85,10 +85,10 @@ export async function SoundCloudTrackPipe(session: any, quality: string, reply: 
 
     // Tenhle endpoint nevrací playlist, ale JSON s podepsanou URL na něj.
     const fuRes = await Upstream(u, { method: "GET", headers: { "User-Agent": UserAgent } }).catch(() => null);
-    if (!fuRes || !fuRes.ok) return reply.code(502).send({ err: "err.soundcloud_file_url_empty" });
+    if (!fuRes || !fuRes.ok) return reply.code(UPSTREAM_FAILED).send({ err: "err.soundcloud_file_url_empty" });
 
     const fuJson = await fuRes.json().catch(() => null) as { url?: string } | null;
-    if (!fuJson?.url) return reply.code(502).send({ err: "err.soundcloud_file_url_empty" });
+    if (!fuJson?.url) return reply.code(UPSTREAM_FAILED).send({ err: "err.soundcloud_file_url_empty" });
 
     const mimeType = targetQuality.format.mime_type || "audio/mp4";
     const isMp3 = mimeType.includes("mpeg");
@@ -101,7 +101,7 @@ export async function SoundCloudTrackPipe(session: any, quality: string, reply: 
 
         const fileRes = await Upstream(fuJson.url, { headers: { "User-Agent": UserAgent } }, false).catch(() => null);
         if (!fileRes || !fileRes.ok || !fileRes.body) {
-            return reply.code(502).send({ err: "err.soundcloud_file_unreachable" });
+            return reply.code(UPSTREAM_FAILED).send({ err: "err.soundcloud_file_unreachable" });
         }
 
         return StreamThrough(reply, fileRes, mimeType, `${name}.mp3`);

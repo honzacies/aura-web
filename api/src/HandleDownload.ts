@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { ValidateURL } from "./utils/ValidateURL.js";
 import { FetchMetadataBasedOffContentType } from "./utils/FetchMetadataBasedOffContentType.js";
 import { RejectIfUnauthorized } from "./utils/AccessKey.js";
+import { UPSTREAM_FAILED } from "./utils/Upstream.js";
 import { ResolveSoundCloudShortlink } from "./sites/SoundCloud/SoundCloudClient.js";
 
 /** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
@@ -39,7 +40,9 @@ export default async function HandleDownload(request: FastifyRequest, reply: Fas
     const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url)
 
     if (err || !res || !key) {
-        return reply.code(err === 'err.herohero_post_not_found' ? 404 : 502).send({
+        // kód chyby ano (bez něj se selhání na serveru nedá dohledat), odkaz ne
+        console.log(`${contentType}: extrakce selhala (${err ?? 'error.extraction_failed'})`)
+        return reply.code(err === 'err.herohero_post_not_found' ? 404 : UPSTREAM_FAILED).send({
             err: err ?? 'error.extraction_failed',
             msg: "Server couldn't extract the content.",
         })

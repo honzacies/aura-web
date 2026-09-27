@@ -2,7 +2,7 @@ import { FastifyReply } from "fastify";
 import { SeshManager } from "../../../../index.js";
 import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
 import { ChunkedStream } from "../../../utils/ChunkedStream.js";
-import { Upstream } from "../../../utils/Upstream.js";
+import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
 import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
@@ -116,7 +116,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     };
 
     const url = await ResolveUrl(target, Refresh);
-    if (!url) return reply.code(502).send({ err: "err.youtube_stream_unavailable" });
+    if (!url) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
 
     reply.headers(StreamHeaders(target.mimeType.split(";")[0] ?? "application/octet-stream", name, target.size));
     return reply.send(ChunkedStream(url, target.size, Refresh));
