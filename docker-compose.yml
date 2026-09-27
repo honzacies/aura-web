@@ -21,6 +21,10 @@ services:
     environment:
       YT_SESSION_SERVER: http://potoken:4416
       YOUTUBE_PROXY: ${YOUTUBE_PROXY-http://warp:1080}
+      AURA_DATA_DIR: /data
+    # přihlášení YouTube účtu (refresh token, 0600) - jen api, přežije redeploy
+    volumes:
+      - aura-data:/data
     depends_on: [potoken, warp]
     restart: unless-stopped
 
@@ -58,3 +62,4 @@ services:
 
 volumes:
   warp-data:
+  aura-data:

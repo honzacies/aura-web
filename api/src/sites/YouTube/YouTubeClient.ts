@@ -1,6 +1,7 @@
 import { Innertube, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetYouTubeSession } from "./YouTubeSession.js";
+import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
 
 /**
  * YouTube přes Innertube (interní API jejich aplikací), stejně jako cobalt.
@@ -42,12 +43,34 @@ function GetInnertube(): Promise<Innertube> {
             // Bez PO tokenu platí na adaptivních formátech ~16MB strop.
             ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
         }))
+        // přihlášený účet (OAuth2 z TV kódu), pokud je uložený - viz YouTubeAuth.ts
+        .then(async yt => { await AttachAuth(yt); return yt; })
         .catch(err => {
             // Při neúspěchu zkusit příště znovu, ne si napořád pamatovat chybu
             innertube = null;
             throw err;
         });
     return innertube;
+}
+
+/** Přihlášení ze správy - kód se objeví v AuthStatus() za pár sekund. */
+export async function SignInYouTube(): Promise<void> {
+    StartSignIn(await GetInnertube());
+}
+
+export async function SignOutYouTube(): Promise<void> {
+    await SignOut(await innertube?.catch(() => null) ?? null);
+    innertube = null; // další požadavek založí session bez přihlášení
+}
+
+/**
+ * Klient Innertube pro video. IOS vrací URL bez šifry (jinak by bylo potřeba
+ * spouštět player JS). Přepíná se ve správě (`YOUTUBE_CLIENT`) podle toho, co
+ * projde testem klientů; neznámá hodnota = IOS.
+ */
+function VideoClient(): Types.InnerTubeClient {
+    const wanted = process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() ?? "";
+    return PROBE_CLIENTS.find(c => c === wanted) ?? "IOS";
 }
 
 /**
@@ -89,10 +112,12 @@ async function RunClientProbe() {
                 fetch: (input, init) => fetch(input, { ...init, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit),
                 ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
             });
+            await AttachAuth(yt);
         } catch (err: any) {
             probe.lines.push(`${route}: session nejde založit (${err?.message ?? err})`);
             continue;
         }
+        if (route === PROBE_ROUTES[0]![0]) probe.lines.push(`Přihlášeno: ${yt.session.logged_in ? "ano" : "ne"}`);
 
         for (const client of PROBE_CLIENTS) {
             try {
@@ -192,7 +217,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
     let info;
     try {
         const yt = await GetInnertube();
-        info = await yt.getBasicInfo(videoId, { client: "IOS" });
+        info = await yt.getBasicInfo(videoId, { client: VideoClient() });
     } catch (err: any) {
         console.error("YouTube: getBasicInfo selhal:", err?.message ?? err);
         if (err?.message === "This video is unavailable") return "youtube_unavailable";

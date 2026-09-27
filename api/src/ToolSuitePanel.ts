@@ -3,7 +3,8 @@ import { HeroHeroCli, SeshManager, SoundCloudCli } from "../index.js";
 import { createHandler, createPreview, defineTool, ui } from "./sdk/tool-suite.js";
 import { HeroHeroHealth, SoundCloudHealth, YouTubeHealth } from "./ServiceHealth.js";
 import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
-import { ProbeResult, StartClientProbe } from "./sites/YouTube/YouTubeClient.js";
+import { ProbeResult, SignInYouTube, SignOutYouTube, StartClientProbe } from "./sites/YouTube/YouTubeClient.js";
+import { AuthStatus } from "./sites/YouTube/YouTubeAuth.js";
 
 /**
  * Správa aury v Tool Suite - celá stránka je v `panel.html` (HTML/CSS/JS),
@@ -14,6 +15,19 @@ import { ProbeResult, StartClientProbe } from "./sites/YouTube/YouTubeClient.js"
  * proces - když nesedí s .env, služba ještě nebyla reloadnutá.
  */
 const Present = (key: string) => Boolean(process.env[key]);
+
+/** Stav přihlášení YouTube účtu - nikdy tokeny, jen stav a jednorázový kód. */
+function AccountText(): string {
+    const auth = AuthStatus();
+    if (auth.status === "pending") {
+        return auth.url
+            ? `čeká na přihlášení: otevři ${auth.url} a zadej kód ${auth.code}`
+            : "připravuji kód…";
+    }
+    if (auth.status === "signed_in") return "přihlášeno";
+    if (auth.status === "error") return `chyba: ${auth.error}`;
+    return "nepřihlášeno";
+}
 
 /** Výsledek testu YouTube klientů jako text pro <pre> ve správě. */
 function ProbeText(): string {
@@ -51,6 +65,8 @@ export const AuraTool = defineTool({
                                     // co běžící proces opravdu používá (compose z .env při startu)
                                     route: process.env["YOUTUBE_PROXY"] ? `přes proxy (${process.env["YOUTUBE_PROXY"]})` : "napřímo z IP serveru",
                                     probe: ProbeText(),
+                                    client: process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() || "IOS",
+                                    account: AccountText(),
                                 },
                             },
                             checks: {
@@ -66,6 +82,7 @@ export const AuraTool = defineTool({
                         { key: "AURA_ACCESS_KEY", secret: true },
                         { key: "HEROHERO_COOKIE", secret: true },
                         { key: "YOUTUBE_PROXY" },
+                        { key: "YOUTUBE_CLIENT" },
                         { key: "YT_SESSION_RELOAD_SECONDS" },
                         { key: "TURNSTILE_SITE_KEY" },
                         { key: "TURNSTILE_SECRET_KEY", secret: true },
@@ -76,6 +93,14 @@ export const AuraTool = defineTool({
         },
     ],
     actions: {
+        youtubeSignIn: async () => {
+            await SignInYouTube();
+            return "Kód k přihlášení se za pár sekund objeví u YouTube.";
+        },
+        youtubeSignOut: async () => {
+            await SignOutYouTube();
+            return "Odhlášeno, uložené údaje smazané.";
+        },
         probeYouTubeClients: () =>
             StartClientProbe()
                 ? "Test běží (~30 s), výsledek se objeví u YouTube."

@@ -141,7 +141,13 @@
         <dl>
           <dt>PoToken</dt><dd data-text="services.youtube.poToken"></dd>
           <dt>Provoz</dt><dd data-text="services.youtube.route"></dd>
+          <dt>Klient</dt><dd data-text="services.youtube.client"></dd>
+          <dt>Účet</dt><dd data-text="services.youtube.account"></dd>
         </dl>
+        <div class="row">
+          <button data-action="youtubeSignIn">Přihlásit YouTube (kód jako na TV)</button>
+          <button data-action="youtubeSignOut">Odhlásit</button>
+        </div>
         <div><button data-action="probeYouTubeClients">Otestovat YouTube klienty</button></div>
         <pre class="probe" data-text="services.youtube.probe"></pre>
       </div>
@@ -170,6 +176,7 @@
     <div class="field" data-env="AURA_ACCESS_KEY" data-label="Invite kód do aury" data-secret></div>
     <div class="field" data-env="HEROHERO_COOKIE" data-label="HeroHero cookie" data-secret></div>
     <div class="field" data-env="YOUTUBE_PROXY" data-label="YouTube proxy (prázdné = napřímo z IP serveru, http://warp:1080 = WARP)"></div>
+    <div class="field" data-env="YOUTUBE_CLIENT" data-label="YouTube klient (IOS, ANDROID_VR, TV… - podle testu klientů; prázdné = IOS)"></div>
     <div class="field" data-env="YT_SESSION_RELOAD_SECONDS" data-label="Obnova PoTokenu (s)"></div>
     <div class="toast" id="toast"></div>
   </section>
