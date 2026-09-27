@@ -155,16 +155,19 @@ export function ParseMediaPlaylist(playlist: string, baseUrl: string): HLSMedia 
 }
 
 export async function FetchPlaylist(url: string, headers: Record<string, string> = {}): Promise<string | null> {
+    // Do logu jen doména: podepsaná cesta (HeroHero token, sig googlevideo)
+    // pouští k celému videu, v logu nemá co dělat.
+    const host = URL.canParse(url) ? new URL(url).hostname : "?";
     const res = await Upstream(url, { headers: { "User-Agent": UserAgent, ...headers } })
         .catch((err: unknown) => {
             // Bez tohohle logu se z "playlist nedostupný" nedá zjistit vůbec nic.
-            console.error(`HLS: playlist se nepodařilo stáhnout (${url}):`, err);
+            console.error(`HLS: playlist se nepodařilo stáhnout (${host}):`, err);
             return null;
         });
     if (!res) return null;
 
     if (!res.ok) {
-        console.error(`HLS: playlist vrátil ${res.status} ${res.statusText} (${url})`);
+        console.error(`HLS: playlist vrátil ${res.status} ${res.statusText} (${host})`);
         return null;
     }
 

@@ -4,6 +4,7 @@ import { SoundCloudTrackPipe } from "./sites/SoundCloud/Extractors/SoundCloudTra
 import { HeroHeroPostPipe } from "./sites/HeroHero/Extractors/HeroHeroPost.js";
 import { YouTubeVideoPipe } from "./sites/YouTube/Extractors/YouTubeVideo.js";
 import { RejectIfUnauthorized } from "./utils/AccessKey.js";
+import { AcquireStreamSlot } from "./utils/RateLimit.js";
 
 /** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
 interface StreamRequest {
@@ -24,6 +25,10 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
 
     const rejected = RejectIfUnauthorized(Sesh.content, request, reply)
     if (rejected) return rejected
+
+    if (!AcquireStreamSlot(request, reply)) {
+        return reply.code(429).header('Retry-After', '5').send({ err: 'error.rate_limited', msg: "Too many parallel streams." })
+    }
 
     // Piping se MUSÍ awaitnout. Bez toho se tenhle handler resolvne s `undefined`
     // dřív, než pipe stihne zavolat reply.hijack(), Fastify odpověď rovnou uzavře

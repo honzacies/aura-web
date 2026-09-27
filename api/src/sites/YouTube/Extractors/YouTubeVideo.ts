@@ -2,6 +2,7 @@ import { FastifyReply } from "fastify";
 import { SeshManager } from "../../../../index.js";
 import { GenerateSessionKey } from "../../../utils/SessionManager.js";
 import { ChunkedStream } from "../../../utils/ChunkedStream.js";
+import { Upstream } from "../../../utils/Upstream.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
 import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
 
@@ -75,7 +76,8 @@ async function ResolveUrl(
     refresh: () => Promise<string | null>,
 ): Promise<string | null> {
     for (let attempt = 0; attempt < 2; attempt++) {
-        const probe = await fetch(format.url, { headers: { Range: "bytes=0-1" } }).catch(() => null);
+        // Upstream = timeout; holý fetch by na zaseklém googlevideo visel donekonečna
+        const probe = await Upstream(format.url, { headers: { Range: "bytes=0-1" } }, false).catch(() => null);
         await probe?.body?.cancel().catch(() => { });
         if (probe?.ok) return format.url;
 

@@ -13,10 +13,11 @@ interface DownloadRequest {
 
 export default async function HandleDownload(request: FastifyRequest, reply: FastifyReply) {
     const body = request.body as DownloadRequest;
-    console.log(body.mode, body.url)
 
     let url = body.url
     let contentType = ValidateURL(url)
+    // Jen typ, ne odkaz - co kdo stahuje, se nesbírá ani do logu.
+    console.log(body.mode, contentType)
 
     // Shortlink nese typ až v cíli přesměrování. Cíl se validuje znovu, ať
     // přesměrování nevede mimo podporované domény ani na další shortlink.

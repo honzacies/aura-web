@@ -16,7 +16,12 @@ import { ToolSuitePost, ToolSuitePreview } from './src/ToolSuitePanel.js';
  * Předpoklad: Caddy má `trusted_proxies` na rozsahy Cloudflare, jinak by
  * v hlavičce byla IP Cloudflare edge místo uživatele.
  */
-const server = fastify({ trustProxy: ['127.0.0.1', '::1', '172.16.0.0/12', '10.0.0.0/8'] })
+const server = fastify({
+  trustProxy: ['127.0.0.1', '::1', '172.16.0.0/12', '10.0.0.0/8'],
+  // Největší legitimní tělo (odkaz + klíč, podepsaný panel Tool Suite) má pár
+  // set bajtů. Výchozí 1 MiB by každým requestem nechal parsovat megabajt JSONu.
+  bodyLimit: 16 * 1024,
+})
 await server.register(cors, {
   origin: '*',
   // bez explicitního povolení by prohlížeč access key v preflightu zařízl

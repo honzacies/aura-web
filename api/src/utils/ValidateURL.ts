@@ -5,6 +5,10 @@ export function ValidateURL(ProvidedURL: string) {
         const parsed = new URL(ProvidedURL);
         const hostname = parsed.hostname.toLowerCase();
 
+        // Shortlink se ze serveru stahuje - vlastní port nebo přihlašovací údaje
+        // v URL by z něj dělaly sondu na libovolný port podporované domény (SSRF).
+        if (parsed.port || parsed.username || parsed.password) return 'unknown';
+
         // Najdeme službu, která odpovídá doméně
         for (const service of Services) {
             // Podpora pro subdomény nebo přesnou shodu domén
