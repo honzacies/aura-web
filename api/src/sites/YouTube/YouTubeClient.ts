@@ -1,4 +1,4 @@
-import { Innertube, type Types } from "youtubei.js";
+import { Innertube, Platform, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
@@ -32,13 +32,32 @@ export type YouTubeError =
     | "youtube_no_streams"
     | "youtube_api_error";
 
+/**
+ * Dešifrování URL (klient TV - jediný, co projde s přihlášeným účtem - vrací
+ * šifrované `signatureCipher`/`n`). youtubei.js z player JS YouTube vyextrahuje
+ * skript a chce ho spustit; to se děje v izolovaném kontejneru `potoken`
+ * (`POST /eval`), ne tady - v API by cizí JS viděl secrety z .env.
+ */
+Platform.shim.eval = async (data: Types.BuildScriptResult) => {
+    const server = process.env["YT_SESSION_SERVER"];
+    if (!server) throw new Error("Dešifrování YouTube URL potřebuje kontejner potoken (YT_SESSION_SERVER).");
+    const res = await Upstream(new URL("/eval", server), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ output: data.output }),
+    });
+    if (!res.ok) throw new Error(`potoken /eval vrátil ${res.status}`);
+    return await res.json() as Record<string, unknown>;
+};
+
 /** Session Innertube (visitor data, klíče) - založí se jednou a sdílí. */
 let innertube: Promise<Innertube> | null = null;
 
 function GetInnertube(): Promise<Innertube> {
     innertube ??= GetYouTubeSession()
         .then(session => Innertube.create({
-            retrieve_player: false,
+            // player JS je potřeba k dešifrování URL (klient TV), viz Platform.shim.eval výš
+            retrieve_player: true,
             fetch: (input, init) => Upstream(input, init),
             // Bez PO tokenu platí na adaptivních formátech ~16MB strop.
             ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
@@ -107,7 +126,7 @@ async function RunClientProbe() {
         let yt: Innertube;
         try {
             yt = await Innertube.create({
-                retrieve_player: false,
+                retrieve_player: true, // kvůli zkušebnímu dešifrování níž
                 // trasa natvrdo pro test - nezávisle na YOUTUBE_PROXY běžícího API
                 fetch: (input, init) => fetch(input, { ...init, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit),
                 ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
@@ -123,12 +142,30 @@ async function RunClientProbe() {
             try {
                 const info = await yt.getBasicInfo(PROBE_VIDEO, { client });
                 const status = info.playability_status?.status ?? "?";
+                if (status !== "OK") {
+                    probe.lines.push(`${route} ${client}: ${status} - ${info.playability_status?.reason ?? ""}`);
+                    continue;
+                }
                 const formats = (info.streaming_data?.adaptive_formats ?? []) as any[];
-                const direct = formats.filter(f => f.url).length;
-                const ciphered = formats.length - direct;
-                probe.lines.push(status === "OK"
-                    ? `${route} ${client}: OK (url ${direct}, šifrované ${ciphered}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`
-                    : `${route} ${client}: ${status} - ${info.playability_status?.reason ?? ""}`);
+                const direct = formats.filter(f => f.url);
+                const ciphered = formats.filter(f => !f.url && (f.signature_cipher || f.cipher));
+                // bez URL i bez šifry = stream jen přes SABR, to aura neumí
+                const none = formats.length - direct.length - ciphered.length;
+                let line = `${route} ${client}: OK (url ${direct.length}, šifrované ${ciphered.length}, bez URL ${none}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`;
+
+                // Zkusit opravdu stáhnout první bajty - dešifrovanou (přes potoken /eval) nebo přímou URL
+                const sample = direct[0] ?? ciphered[0];
+                if (sample) {
+                    try {
+                        const url: string = direct[0] ? sample.url : await sample.decipher(yt.session.player);
+                        const res = await fetch(url, { headers: { Range: "bytes=0-1" }, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit);
+                        await res.body?.cancel().catch(() => undefined);
+                        line += ` → ${direct[0] ? "" : "dešifrováno, "}stažení ${res.status}`;
+                    } catch (err: any) {
+                        line += ` → stažení selhalo: ${String(err?.message ?? err).slice(0, 60)}`;
+                    }
+                }
+                probe.lines.push(line);
             } catch (err: any) {
                 probe.lines.push(`${route} ${client}: chyba - ${String(err?.message ?? err).slice(0, 80)}`);
             }
@@ -198,13 +235,21 @@ function CodecName(mimeType: string): string {
     return codec || "unknown";
 }
 
-function ToFormat(raw: any): YouTubeFormat | null {
-    // Bez URL by formát potřeboval dešifrování přes player JS; IOS klient
-    // je vrací podepsané, takže tenhle případ jen přeskočíme.
-    if (!raw?.url || !raw?.content_length) return null;
+async function ToFormat(raw: any, yt: Innertube): Promise<YouTubeFormat | null> {
+    if (!raw?.content_length) return null;
+    // IOS/ANDROID_VR dávají hotovou URL; TV (s přihlášením) šifrovanou -
+    // dešifruje se přes player JS v kontejneru potoken (Platform.shim.eval).
+    let url: string | null = raw.url ?? null;
+    if (!url && (raw.signature_cipher || raw.cipher)) {
+        url = await raw.decipher(yt.session.player).catch((err: any) => {
+            console.error("YouTube: dešifrování URL selhalo:", err?.message ?? err);
+            return null;
+        });
+    }
+    if (!url) return null;
 
     return {
-        url: raw.url,
+        url,
         size: Number(raw.content_length),
         mimeType: String(raw.mime_type ?? ""),
         codec: CodecName(String(raw.mime_type ?? "")),
@@ -215,8 +260,9 @@ function ToFormat(raw: any): YouTubeFormat | null {
 
 export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | YouTubeError> {
     let info;
+    let yt: Innertube;
     try {
-        const yt = await GetInnertube();
+        yt = await GetInnertube();
         info = await yt.getBasicInfo(videoId, { client: VideoClient() });
     } catch (err: any) {
         console.error("YouTube: getBasicInfo selhal:", err?.message ?? err);
@@ -233,8 +279,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
 
     // Adaptivní formáty, ne HLS: manifest má jen část videí, kdežto adaptive_formats
     // prakticky všechna. Stahují se po blocích, viz ChunkedStream.
-    const formats = (info.streaming_data?.adaptive_formats ?? [])
-        .map(ToFormat)
+    const formats = (await Promise.all((info.streaming_data?.adaptive_formats ?? []).map(raw => ToFormat(raw, yt))))
         .filter((f): f is YouTubeFormat => f !== null);
 
     // Stejná výška i kodek se někdy vrací víckrát (různý fps/bitrate). Klient
