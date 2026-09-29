@@ -50,6 +50,9 @@ Platform.shim.eval = async (data: Types.BuildScriptResult) => {
     return await res.json() as Record<string, unknown>;
 };
 
+/** Klienti, pro které platí přihlášení přes TV kód. */
+const TV_CLIENTS = new Set<string>(["TV", "TV_SIMPLY", "TV_EMBEDDED"]);
+
 /** Session Innertube (visitor data, klíče) - založí se jednou a sdílí. */
 let innertube: Promise<Innertube> | null = null;
 
@@ -62,8 +65,13 @@ function GetInnertube(): Promise<Innertube> {
             // Bez PO tokenu platí na adaptivních formátech ~16MB strop.
             ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
         }))
-        // přihlášený účet (OAuth2 z TV kódu), pokud je uložený - viz YouTubeAuth.ts
-        .then(async yt => { await AttachAuth(yt); return yt; })
+        /**
+         * Přihlášený účet (OAuth2 z TV kódu), pokud je uložený - viz YouTubeAuth.ts.
+         * Token z TV kódu platí **jen pro klienty TV**; s IOS/WEB/ANDROID na něj
+         * YouTube odpoví chybou z `/youtubei/v1/player` (ověřeno 2026-09-29 testem
+         * klientů). Takže se přihlášení přidá jen tehdy, když se tahá přes TV.
+         */
+        .then(async yt => { if (TV_CLIENTS.has(VideoClient())) await AttachAuth(yt); return yt; })
         .catch(err => {
             // Při neúspěchu zkusit příště znovu, ne si napořád pamatovat chybu
             innertube = null;
@@ -123,6 +131,11 @@ async function RunClientProbe() {
     probe.lines.push(`PoToken: ${session ? "ano" : "ne"}`);
 
     for (const [route, proxy] of PROBE_ROUTES) {
+      // Přihlášení přes TV kód platí jen pro klienta TV - ostatním klientům
+      // YouTube na ten token odpoví chybou. Proto každá trasa dvakrát:
+      // jednou anonymně (jen PO token), jednou s účtem.
+      for (const withAuth of [false, true]) {
+        const mode = withAuth ? "s účtem" : "anonymně";
         let yt: Innertube;
         try {
             yt = await Innertube.create({
@@ -131,19 +144,22 @@ async function RunClientProbe() {
                 fetch: (input, init) => fetch(input, { ...init, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit),
                 ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
             });
-            await AttachAuth(yt);
+            if (withAuth) await AttachAuth(yt);
         } catch (err: any) {
-            probe.lines.push(`${route}: session nejde založit (${err?.message ?? err})`);
+            probe.lines.push(`${route} (${mode}): session nejde založit (${err?.message ?? err})`);
             continue;
         }
-        if (route === PROBE_ROUTES[0]![0]) probe.lines.push(`Přihlášeno: ${yt.session.logged_in ? "ano" : "ne"}`);
+        if (withAuth && !yt.session.logged_in) {
+            probe.lines.push(`${route} (s účtem): přeskočeno - účet není přihlášený`);
+            continue;
+        }
 
         for (const client of PROBE_CLIENTS) {
             try {
                 const info = await yt.getBasicInfo(PROBE_VIDEO, { client });
                 const status = info.playability_status?.status ?? "?";
                 if (status !== "OK") {
-                    probe.lines.push(`${route} ${client}: ${status} - ${info.playability_status?.reason ?? ""}`);
+                    probe.lines.push(`${route} ${client} (${mode}): ${status} - ${info.playability_status?.reason ?? ""}`);
                     continue;
                 }
                 const formats = (info.streaming_data?.adaptive_formats ?? []) as any[];
@@ -151,7 +167,8 @@ async function RunClientProbe() {
                 const ciphered = formats.filter(f => !f.url && (f.signature_cipher || f.cipher));
                 // bez URL i bez šifry = stream jen přes SABR, to aura neumí
                 const none = formats.length - direct.length - ciphered.length;
-                let line = `${route} ${client}: OK (url ${direct.length}, šifrované ${ciphered.length}, bez URL ${none}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`;
+                const sabr = direct.length === 0 && ciphered.length === 0 && info.streaming_data?.server_abr_streaming_url ? ", jen SABR" : "";
+                let line = `${route} ${client} (${mode}): OK (url ${direct.length}, šifrované ${ciphered.length}, bez URL ${none}${sabr}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`;
 
                 // Zkusit opravdu stáhnout první bajty - dešifrovanou (přes potoken /eval) nebo přímou URL
                 const sample = direct[0] ?? ciphered[0];
@@ -167,9 +184,10 @@ async function RunClientProbe() {
                 }
                 probe.lines.push(line);
             } catch (err: any) {
-                probe.lines.push(`${route} ${client}: chyba - ${String(err?.message ?? err).slice(0, 80)}`);
+                probe.lines.push(`${route} ${client} (${mode}): chyba - ${String(err?.message ?? err).replace(/\s+/g, " ").slice(0, 200)}`);
             }
         }
+      }
     }
 }
 
