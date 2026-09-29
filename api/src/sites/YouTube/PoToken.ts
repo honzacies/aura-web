@@ -51,21 +51,33 @@ function EnsureDom() {
     domReady = true;
 }
 
+/** Kroky generování se logují - v kontejneru je to jediné, co o tokenu víme. */
+function Step(message: string, since?: number) {
+    console.log(`[potoken] ${message}${since === undefined ? "" : ` (${Date.now() - since} ms)`}`);
+}
+
 export async function GenerateLocalSession(): Promise<YouTubeSession> {
+    const started = Date.now();
+
     // Visitor data z čerstvé anonymní session - na ně je token vázaný.
     const yt = await Innertube.create({ retrieve_player: false, fetch: (input, init) => Upstream(input, init) });
     const visitorData = yt.session.context.client.visitorData;
     if (!visitorData) throw new Error("Innertube nevrátil visitor data");
+    Step(`visitor data ${visitorData.length} znaků (${visitorData.slice(0, 10)}…)`, started);
 
     EnsureDom();
 
     // přes Upstream = přes WARP jako zbytek provozu na Google (a s timeoutem)
+    const atChallenge = Date.now();
     const challenge = await getChallenge({ requestKey: REQUEST_KEY, fetchFunction: Upstream as typeof fetch });
     const interpreter = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
     if (!interpreter || !challenge.program || !challenge.globalName) {
         throw new Error("BotGuard výzva nemá interpreter nebo program");
     }
+    Step(`výzva BotGuardu: interpreter ${interpreter.length} B, program ${challenge.program.length} B, globalName ${challenge.globalName}`, atChallenge);
+
     // Interpreter je skript od Googlu, který zaregistruje VM pod `globalName`.
+    const atVm = Date.now();
     new Function(interpreter)();
 
     const botguard = await BotGuardClient.create({
@@ -76,7 +88,10 @@ export async function GenerateLocalSession(): Promise<YouTubeSession> {
 
     const webPoSignalOutput: WebPoSignalOutput = [];
     const botguardResponse = await botguard.snapshot({ webPoSignalOutput });
+    Step(`VM odehrála program: odpověď ${botguardResponse.length} B, signálů ${webPoSignalOutput.length}`, atVm);
+    if (!webPoSignalOutput.length) console.warn("[potoken] BotGuard nevrátil žádný signál - minter nebude mít z čeho razit");
 
+    const atIt = Date.now();
     const itResponse = await Upstream(buildURL("GenerateIT", true), {
         method: "POST",
         headers: getHeaders(),
@@ -84,11 +99,21 @@ export async function GenerateLocalSession(): Promise<YouTubeSession> {
     });
     if (!itResponse.ok) throw new Error(`GenerateIT vrátil ${itResponse.status}`);
     // [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] - minter chce jen token
-    const [integrityToken] = await itResponse.json() as [string?];
+    const [integrityToken, ttlSecs, refreshThreshold, fallbackToken] = await itResponse.json() as [string?, number?, number?, string?];
     if (!integrityToken) throw new Error("GenerateIT nevrátil integrity token");
+    Step(`integrity token ${integrityToken.length} B, platnost ${ttlSecs ?? "?"} s, obnovit po ${refreshThreshold ?? "?"} s`, atIt);
+    /**
+     * Náhradní token posílá YouTube, když prostředí neprošlo kontrolou. Token
+     * z něj vyrobit jde, ale googlevideo pak hlásí ochranu 2 a po pár MB
+     * přestane posílat data - proto je to varování, ne jen poznámka.
+     */
+    if (fallbackToken) console.warn(`[potoken] POZOR: YouTube vrátil i náhradní (fallback) token - prostředím BotGuardu jsme neprošli čistě`);
 
+    const atMint = Date.now();
     const minter = await WebPoMinter.create({ integrityToken }, webPoSignalOutput);
     const poToken = await minter.mintAsWebsafeString(visitorData);
+    Step(`token vyražený: ${poToken.length} znaků`, atMint);
+    Step(`hotovo za ${Date.now() - started} ms`);
 
     return { poToken, visitorData };
 }

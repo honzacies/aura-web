@@ -2,6 +2,7 @@ import { Constants, Innertube, Platform, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
+import { SabrProbe } from "./SabrStream.js";
 
 /**
  * YouTube přes Innertube (interní API jejich aplikací), stejně jako cobalt.
@@ -131,7 +132,7 @@ export function StartClientProbe(): boolean {
 
 async function RunClientProbe() {
     const session = await GetYouTubeSession().catch(() => null);
-    probe.lines.push(`PoToken: ${session ? "ano" : "ne"}`);
+    probe.lines.push(`PoToken: ${session ? `ano (${session.poToken.length} znaků)` : "ne"}`);
 
     for (const [route, proxy] of PROBE_ROUTES) {
       // Přihlášení přes TV kód platí jen pro klienta TV - ostatním klientům
@@ -172,6 +173,14 @@ async function RunClientProbe() {
                 const none = formats.length - direct.length - ciphered.length;
                 const sabr = direct.length === 0 && ciphered.length === 0 && info.streaming_data?.server_abr_streaming_url ? ", jen SABR" : "";
                 let line = `${route} ${client} (${mode}): OK (url ${direct.length}, šifrované ${ciphered.length}, bez URL ${none}${sabr}${info.streaming_data?.hls_manifest_url ? ", HLS" : ""})`;
+
+                // Jen SABR - ověřit rovnou, jestli YouTube náš PO token uzná
+                if (!direct.length && !ciphered.length && session) {
+                    const probeSabr = await SabrFrom(info, yt, client).catch(() => null);
+                    line += probeSabr
+                        ? ` → ${await SabrProbe(probeSabr, (info.streaming_data?.adaptive_formats ?? []) as any[], session.poToken)}`
+                        : " → SABR: chybí adresa nebo ustreamer config";
+                }
 
                 // Zkusit opravdu stáhnout první bajty - dešifrovanou (přes potoken /eval) nebo přímou URL
                 const sample = direct[0] ?? ciphered[0];
@@ -303,20 +312,20 @@ async function ToFormat(raw: any, yt: Innertube, allowSabr: boolean): Promise<Yo
  * (stejná cesta jako u formátů - player JS běží v kontejneru potoken).
  * `clientInfo` musí sedět s klientem, kterým jsme si o response řekli.
  */
-async function SabrFrom(info: any, yt: Innertube): Promise<SabrSession | null> {
+export async function SabrFrom(info: any, yt: Innertube, client: Types.InnerTubeClient): Promise<SabrSession | null> {
     const url: string | undefined = info.streaming_data?.server_abr_streaming_url;
     const ustreamerConfig: string | undefined = info.player_config?.media_common_config?.media_ustreamer_request_config?.video_playback_ustreamer_config;
     if (!url || !ustreamerConfig) return null;
 
     const clients = Constants.CLIENTS as Record<string, { NAME: string; VERSION?: string }>;
     const ids = Constants.CLIENT_NAME_IDS as Record<string, string>;
-    const client = clients[VideoClient()];
-    if (!client) return null;
+    const meta = clients[client];
+    if (!meta) return null;
 
     return {
         url: (await yt.session.player?.decipher(url)) ?? url,
         ustreamerConfig,
-        clientInfo: { clientName: Number(ids[client.NAME] ?? 0), clientVersion: client.VERSION ?? "1.0" },
+        clientInfo: { clientName: Number(ids[meta.NAME] ?? 0), clientVersion: meta.VERSION ?? "1.0" },
     };
 }
 
@@ -339,7 +348,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
     // YouTube občas místo videa vrátí „Video Not Available" stub s jiným ID
     if (basic.id !== videoId) return "youtube_unavailable";
 
-    const sabr = await SabrFrom(info, yt);
+    const sabr = await SabrFrom(info, yt, VideoClient());
 
     // Adaptivní formáty, ne HLS: manifest má jen část videí, kdežto adaptive_formats
     // prakticky všechna. Stahují se po blocích (ChunkedStream), nebo - když YouTube

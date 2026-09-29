@@ -57,13 +57,18 @@ createServer(async (request, response) => {
     // tělo (content_binding apod.) nepoužíváme - token je vázaný na visitor data
     request.resume();
 
+    const started = Date.now();
+    const reused = inFlight !== null;
+    console.log(`[potoken] /get_pot${reused ? " (přidá se k běžícímu generování)" : ""}`);
+
     inFlight ??= GenerateLocalSession().finally(() => { inFlight = null; });
     try {
         const { poToken, visitorData } = await inFlight;
+        console.log(`[potoken] /get_pot hotovo za ${Date.now() - started} ms, token ${poToken.length} znaků`);
         send(200, { potoken: poToken, visitor_data: visitorData });
     } catch (err) {
         // Detail jen do logu kontejneru, ven stačí, že se to nepovedlo.
-        console.error("PoToken: generování selhalo:", (err as Error)?.message ?? err);
+        console.error(`[potoken] /get_pot selhalo po ${Date.now() - started} ms:`, (err as Error)?.stack ?? err);
         send(502, { error: "po_token_failed" });
     }
 }).listen(PORT, "0.0.0.0", () => console.log(`PoToken server na :${PORT}`));

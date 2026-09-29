@@ -18,6 +18,61 @@ import type { SabrSession, YouTubeFormat } from "./YouTubeClient.js";
  * PO token je tady povinný - bez něj SABR neprojde vůbec.
  */
 
+/**
+ * Kolik bajtů pustíme klientovi najednou. Kolik dat pošle YouTube v jedné
+ * odpovědi, si řídí server sám (u krátkého videa klidně všechno naráz) - tímhle
+ * se to aspoň nepředává dál v jednom obřím kusu.
+ */
+const CHUNK_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Stream, který nespadne na konci stahování.
+ *
+ * Když od YouTube dorazí všechna data, googlevideo pošle ještě jeden požadavek,
+ * dostane prázdnou odpověď a hodí „No media parts or protocol updates received
+ * from server" - i když je soubor celý. Tady se proto hlídá, kolik bajtů už
+ * prošlo: máme-li všechno, stream se normálně zavře, jinak se chyba pošle dál.
+ */
+function Resilient(source: ReadableStream<Uint8Array>, expected: number, label: string): ReadableStream<Uint8Array> {
+    const reader = source.getReader();
+    let sent = 0;
+    let rest: Uint8Array | null = null;
+
+    /** Pošle klientovi nejvýš CHUNK_BYTES a zbytek si nechá na příště. */
+    const Emit = (controller: ReadableStreamDefaultController<Uint8Array>, data: Uint8Array) => {
+        const piece = data.subarray(0, CHUNK_BYTES);
+        rest = data.length > CHUNK_BYTES ? data.subarray(CHUNK_BYTES) : null;
+        sent += piece.length;
+        controller.enqueue(piece);
+    };
+
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            if (rest) return Emit(controller, rest);
+
+            let result: ReadableStreamReadResult<Uint8Array>;
+            try {
+                result = await reader.read();
+            } catch (err: any) {
+                const complete = expected > 0 && sent >= expected;
+                // „attestation required" = YouTube přestal věřit PO tokenu, ne chyba u nás
+                const hint = String(err?.message ?? "").includes("attestation") ? " (YouTube chce důvěryhodnější PO token)" : "";
+                const message = `YouTube SABR (${label}): ${(sent / 1024 / 1024).toFixed(1)} z ${(expected / 1024 / 1024).toFixed(1)} MB, konec - ${err?.message ?? err}${hint}`;
+                if (complete) { console.log(message); controller.close(); } else { console.error(message); controller.error(err); }
+                return;
+            }
+
+            if (result.done) {
+                console.log(`YouTube SABR (${label}): hotovo, ${(sent / 1024 / 1024).toFixed(1)} MB`);
+                controller.close();
+                return;
+            }
+            Emit(controller, result.value);
+        },
+        cancel: reason => reader.cancel(reason),
+    });
+}
+
 /** Náš formát -> formát, jak ho čeká googlevideo. */
 function ToSabrFormat(format: YouTubeFormat): SabrFormat {
     return {
@@ -71,6 +126,70 @@ export async function SabrTrackStream(
 
     // Session vypršela - další pokus si musí vyžádat čerstvou player response
     stream.on("reloadPlayerResponse", () => console.error("YouTube SABR: session vypršela, stream končí"));
+    stream.on("streamProtectionStatusUpdate", data => {
+        // 1 = token uznaný; vyšší číslo znamená, že YouTube chce lepší PO token
+        // a po pár MB přestane posílat data (viz [[youtube-po-token]]).
+        if ((data.status ?? 0) > 1) console.warn(`YouTube SABR: PO token neuznaný (ochrana ${data.status}), stream nemusí dojet do konce`);
+    });
 
-    return wantsAudio ? audioStream : videoStream;
+    const track = wantsAudio ? audioStream : videoStream;
+    return Resilient(track, target.size, `${target.itag} ${wantsAudio ? "zvuk" : "obraz"}`);
+}
+
+/**
+ * Ověření PO tokenu v testu klientů: zkusí přes SABR stáhnout kousek videa
+ * a vrátí, co na to YouTube. `ochrana 1` = token uznaný; vyšší číslo znamená,
+ * že projde jen pár MB a pak server přestane posílat data.
+ */
+export async function SabrProbe(sabr: SabrSession, rawFormats: any[], poToken: string): Promise<string> {
+    const formats: SabrFormat[] = rawFormats
+        .filter(f => f?.itag && f?.content_length)
+        .map(f => ({
+            itag: Number(f.itag),
+            lastModified: String(f.last_modified_ms ?? ""),
+            bitrate: Number(f.bitrate ?? 0),
+            approxDurationMs: Number(f.approx_duration_ms ?? 0),
+            mimeType: String(f.mime_type ?? ""),
+            contentLength: Number(f.content_length),
+            ...(f.xtags ? { xtags: String(f.xtags) } : {}),
+            ...(f.height ? { height: Number(f.height) } : {}),
+        }));
+
+    const video = formats.find(f => f.mimeType?.startsWith("video/"));
+    const audio = formats.find(f => f.mimeType?.startsWith("audio/"));
+    if (!video || !audio) return "SABR: chybí obraz nebo zvuk";
+
+    let protection = "?";
+    const stream = new SabrStream({
+        fetch: (input, init) => Upstream(input as string | URL | Request, init as RequestInit, false),
+        serverAbrStreamingUrl: sabr.url,
+        videoPlaybackUstreamerConfig: sabr.ustreamerConfig,
+        clientInfo: sabr.clientInfo,
+        poToken,
+        durationMs: video.approxDurationMs,
+        formats,
+    });
+    stream.on("streamProtectionStatusUpdate", data => { protection = String(data.status ?? "?"); });
+
+    try {
+        const { videoStream } = await stream.start({
+            videoFormat: video.itag,
+            audioFormat: audio.itag,
+            enabledTrackTypes: EnabledTrackTypes.VIDEO_ONLY,
+            maxRetries: 1,
+        });
+        const reader = videoStream.getReader();
+        let bytes = 0;
+        while (bytes < 2_000_000) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.length;
+        }
+        await reader.cancel().catch(() => undefined);
+        stream.abort();
+        return `SABR ochrana ${protection}, staženo ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    } catch (err: any) {
+        stream.abort();
+        return `SABR ochrana ${protection}, selhalo: ${String(err?.message ?? err).slice(0, 60)}`;
+    }
 }
