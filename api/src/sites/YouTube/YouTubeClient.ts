@@ -1,4 +1,4 @@
-import { Innertube, Platform, type Types } from "youtubei.js";
+import { Constants, Innertube, Platform, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
@@ -224,12 +224,24 @@ function PlayabilityError(playability: any): YouTubeError {
 }
 
 export interface YouTubeFormat {
-    url: string;
+    /** `null` u formátů, které jdou jen přes SABR - viz SabrStream.ts. */
+    url: string | null;
+    itag: number;
+    lastModified: string;
+    xtags?: string;
+    durationMs: number;
     size: number;
     mimeType: string;
     codec: string;
     height: number | null;
     bitrate: number;
+}
+
+/** Co SABR potřebuje navíc k formátům; platí pro celou player response. */
+export interface SabrSession {
+    url: string;
+    ustreamerConfig: string;
+    clientInfo: { clientName: number; clientVersion: string };
 }
 
 export interface YouTubeVideoInfo {
@@ -243,6 +255,8 @@ export interface YouTubeVideoInfo {
     thumbnail: string | null;
     /** Když ho video má, je to lepší cesta - nemá bajtový strop (viz níž). */
     hlsManifestUrl: string | null;
+    /** Když je vyplněná, formáty bez `url` se dají stáhnout protokolem SABR. */
+    sabr: SabrSession | null;
     video: YouTubeFormat[];
     audio: YouTubeFormat[];
 }
@@ -256,7 +270,7 @@ function CodecName(mimeType: string): string {
     return codec || "unknown";
 }
 
-async function ToFormat(raw: any, yt: Innertube): Promise<YouTubeFormat | null> {
+async function ToFormat(raw: any, yt: Innertube, allowSabr: boolean): Promise<YouTubeFormat | null> {
     if (!raw?.content_length) return null;
     // IOS/ANDROID_VR dávají hotovou URL; TV (s přihlášením) šifrovanou -
     // dešifruje se přes player JS v kontejneru potoken (Platform.shim.eval).
@@ -267,15 +281,42 @@ async function ToFormat(raw: any, yt: Innertube): Promise<YouTubeFormat | null> 
             return null;
         });
     }
-    if (!url) return null;
+    // Bez URL i bez šifry zbývá SABR - formát si necháme, jen když ho umíme pustit
+    if (!url && !allowSabr) return null;
 
     return {
         url,
+        itag: Number(raw.itag),
+        lastModified: String(raw.last_modified_ms ?? ""),
+        ...(raw.xtags ? { xtags: String(raw.xtags) } : {}),
+        durationMs: Number(raw.approx_duration_ms ?? 0),
         size: Number(raw.content_length),
         mimeType: String(raw.mime_type ?? ""),
         codec: CodecName(String(raw.mime_type ?? "")),
         height: raw.height ?? null,
         bitrate: raw.bitrate ?? 0,
+    };
+}
+
+/**
+ * SABR data z player response. Adresa bývá s `n` parametrem k dešifrování
+ * (stejná cesta jako u formátů - player JS běží v kontejneru potoken).
+ * `clientInfo` musí sedět s klientem, kterým jsme si o response řekli.
+ */
+async function SabrFrom(info: any, yt: Innertube): Promise<SabrSession | null> {
+    const url: string | undefined = info.streaming_data?.server_abr_streaming_url;
+    const ustreamerConfig: string | undefined = info.player_config?.media_common_config?.media_ustreamer_request_config?.video_playback_ustreamer_config;
+    if (!url || !ustreamerConfig) return null;
+
+    const clients = Constants.CLIENTS as Record<string, { NAME: string; VERSION?: string }>;
+    const ids = Constants.CLIENT_NAME_IDS as Record<string, string>;
+    const client = clients[VideoClient()];
+    if (!client) return null;
+
+    return {
+        url: (await yt.session.player?.decipher(url)) ?? url,
+        ustreamerConfig,
+        clientInfo: { clientName: Number(ids[client.NAME] ?? 0), clientVersion: client.VERSION ?? "1.0" },
     };
 }
 
@@ -298,9 +339,12 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
     // YouTube občas místo videa vrátí „Video Not Available" stub s jiným ID
     if (basic.id !== videoId) return "youtube_unavailable";
 
+    const sabr = await SabrFrom(info, yt);
+
     // Adaptivní formáty, ne HLS: manifest má jen část videí, kdežto adaptive_formats
-    // prakticky všechna. Stahují se po blocích, viz ChunkedStream.
-    const formats = (await Promise.all((info.streaming_data?.adaptive_formats ?? []).map(raw => ToFormat(raw, yt))))
+    // prakticky všechna. Stahují se po blocích (ChunkedStream), nebo - když YouTube
+    // URL nedá - protokolem SABR (SabrStream.ts).
+    const formats = (await Promise.all((info.streaming_data?.adaptive_formats ?? []).map(raw => ToFormat(raw, yt, sabr !== null))))
         .filter((f): f is YouTubeFormat => f !== null);
 
     // Stejná výška i kodek se někdy vrací víckrát (různý fps/bitrate). Klient
@@ -332,6 +376,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
         description: basic.short_description ?? null,
         thumbnail,
         hlsManifestUrl,
+        sabr,
         video,
         audio,
     };

@@ -6,6 +6,7 @@ import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
 import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
+import { SabrTrackStream } from "../SabrStream.js";
 
 /**
  * Dvě cesty, podle toho, co YouTube u videa dá:
@@ -26,7 +27,7 @@ export default async function YouTubeVideoExtractor(
     const info = await GetVideoInfo(videoId);
     if (IsYouTubeError(info)) return ExtractFailed(`err.${info}`);
 
-    const { hlsManifestUrl, video, audio, ...meta } = info;
+    const { hlsManifestUrl, sabr, video, audio, ...meta } = info;
 
     if (hlsManifestUrl) {
         const loaded = await LoadHlsStream(hlsManifestUrl, 0);
@@ -41,7 +42,7 @@ export default async function YouTubeVideoExtractor(
 
     if (video.length === 0) return ExtractFailed("err.youtube_no_streams");
 
-    const key = SeshManager.create({ content: "YouTubeVideo", videoId, title: info.title, video, audio });
+    const key = SeshManager.create({ content: "YouTubeVideo", videoId, title: info.title, sabr, video, audio });
 
     return {
         res: {
@@ -74,11 +75,13 @@ async function ResolveUrl(
     format: YouTubeFormat,
     refresh: () => Promise<string | null>,
 ): Promise<string | null> {
+    if (!format.url) return null;
+
     for (let attempt = 0; attempt < 2; attempt++) {
         // Upstream = timeout; holý fetch by na zaseklém googlevideo visel donekonečna
-        const probe = await Upstream(format.url, { headers: { Range: "bytes=0-1" } }, false).catch(() => null);
+        const probe = await Upstream(format.url as string, { headers: { Range: "bytes=0-1" } }, false).catch(() => null);
         await probe?.body?.cancel().catch(() => { });
-        if (probe?.ok) return format.url;
+        if (probe?.ok) return format.url as string;
 
         const fresh = await refresh().catch(() => null);
         if (!fresh) return null;
@@ -115,9 +118,25 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
         return pool.find(f => f.height === target.height && f.codec === target.codec)?.url ?? null;
     };
 
+    const mimeType = target.mimeType.split(";")[0] ?? "application/octet-stream";
+
+    // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
+    if (!target.url) {
+        if (!session.sabr) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+        const body = await SabrTrackStream(session.sabr, videos, audios, target, wantsAudio).catch((err: any) => {
+            console.error("YouTube: SABR stream selhal:", err?.message ?? err);
+            return null;
+        });
+        if (!body) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+        // Content-Length se u SABR neposílá - skládá se ze segmentů a `content_length`
+        // z player response nemusí sedět na bajt; useknutá odpověď by byla horší.
+        reply.headers(StreamHeaders(mimeType, name));
+        return reply.send(body);
+    }
+
     const url = await ResolveUrl(target, Refresh);
     if (!url) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
 
-    reply.headers(StreamHeaders(target.mimeType.split(";")[0] ?? "application/octet-stream", name, target.size));
+    reply.headers(StreamHeaders(mimeType, name, target.size));
     return reply.send(ChunkedStream(url, target.size, Refresh));
 }
