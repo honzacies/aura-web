@@ -65,7 +65,7 @@ export const AuraTool = defineTool({
                                     // co běžící proces opravdu používá (compose z .env při startu)
                                     route: process.env["YOUTUBE_PROXY"] ? `přes proxy (${process.env["YOUTUBE_PROXY"]})` : "napřímo z IP serveru",
                                     probe: ProbeText(),
-                                    client: process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() || "IOS",
+                                    client: process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() || "TV",
                                     account: AccountText(),
                                 },
                             },

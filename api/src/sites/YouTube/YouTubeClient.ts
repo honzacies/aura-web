@@ -6,8 +6,9 @@ import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
 /**
  * YouTube přes Innertube (interní API jejich aplikací), stejně jako cobalt.
  *
- * Klient IOS vrací odkazy bez podpisové šifry, takže není potřeba stahovat
- * a spouštět jejich player JS (cobalt na to má isolated-vm).
+ * Výchozí klient je TV - ze serveru jako jediný projde. Vrací šifrované odkazy,
+ * takže je potřeba player JS; spouští se v kontejneru `potoken`, ne tady.
+ * Klient IOS odkazy bez šifry má, ale jen z domácí IP (viz sekce 8 v poznámce).
  *
  * Vracíme obě cesty a extraktor si vybere:
  *  - `hls_manifest_url` - preferovaný, bez bajtového stropu, ale má ho jen
@@ -91,13 +92,15 @@ export async function SignOutYouTube(): Promise<void> {
 }
 
 /**
- * Klient Innertube pro video. IOS vrací URL bez šifry (jinak by bylo potřeba
- * spouštět player JS). Přepíná se ve správě (`YOUTUBE_CLIENT`) podle toho, co
- * projde testem klientů; neznámá hodnota = IOS.
+ * Klient Innertube pro video. **Výchozí je TV** - na serveru jako jediný projde
+ * a odpoví formáty (Honza, 2026-09-29); jeho URL bývají šifrované, dešifrování
+ * běží v kontejneru `potoken` (viz `Platform.shim.eval` výš). IOS/ANDROID_VR
+ * dávají hotové URL, ale jen z domácí IP. Přepíná se ve správě (`YOUTUBE_CLIENT`)
+ * podle testu klientů; neznámá hodnota = TV.
  */
 function VideoClient(): Types.InnerTubeClient {
     const wanted = process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() ?? "";
-    return PROBE_CLIENTS.find(c => c === wanted) ?? "IOS";
+    return PROBE_CLIENTS.find(c => c === wanted) ?? "TV";
 }
 
 /**
