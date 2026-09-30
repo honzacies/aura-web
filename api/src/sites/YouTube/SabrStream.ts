@@ -2,7 +2,7 @@ import { SabrStream } from "googlevideo/sabr-stream";
 import { EnabledTrackTypes } from "googlevideo/utils";
 import type { SabrFormat } from "googlevideo/shared-types";
 import { Upstream } from "../../utils/Upstream.js";
-import { GetYouTubeSession } from "./YouTubeSession.js";
+import { GetVideoPoToken } from "./YouTubeSession.js";
 import type { SabrSession, YouTubeFormat } from "./YouTubeClient.js";
 
 /**
@@ -100,10 +100,12 @@ export async function SabrTrackStream(
     audio: YouTubeFormat[],
     target: YouTubeFormat,
     wantsAudio: boolean,
+    /** ID videa - PO token musí být vázaný na něj, jinak ho YouTube neuzná. */
+    videoId: string,
     /** Jen pro test - jinak se bere skutečný `fetch` přes WARP a token z kontejneru. */
     deps?: { fetch?: typeof fetch; poToken?: string },
 ): Promise<ReadableStream<Uint8Array>> {
-    const poToken = deps?.poToken ?? (await GetYouTubeSession())?.poToken;
+    const poToken = deps?.poToken ?? await GetVideoPoToken(videoId);
     if (!poToken) throw new Error("SABR potřebuje PO token (kontejner potoken, YT_SESSION_SERVER).");
 
     const counterpart = (wantsAudio ? video : audio)[0];

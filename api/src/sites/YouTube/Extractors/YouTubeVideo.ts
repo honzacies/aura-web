@@ -123,7 +123,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
     if (!target.url) {
         if (!session.sabr) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
-        const body = await SabrTrackStream(session.sabr, videos, audios, target, wantsAudio).catch((err: any) => {
+        const body = await SabrTrackStream(session.sabr, videos, audios, target, wantsAudio, session.videoId).catch((err: any) => {
             console.error("YouTube: SABR stream selhal:", err?.message ?? err);
             return null;
         });

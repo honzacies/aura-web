@@ -1,6 +1,6 @@
 import { Constants, Innertube, Platform, type Types } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
-import { GetYouTubeSession } from "./YouTubeSession.js";
+import { GetVideoPoToken, GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
 import { SabrProbe } from "./SabrStream.js";
 
@@ -177,9 +177,11 @@ async function RunClientProbe() {
                 // Jen SABR - ověřit rovnou, jestli YouTube náš PO token uzná
                 if (!direct.length && !ciphered.length && session) {
                     const probeSabr = await SabrFrom(info, yt, client).catch(() => null);
-                    line += probeSabr
-                        ? ` → ${await SabrProbe(probeSabr, (info.streaming_data?.adaptive_formats ?? []) as any[], session.poToken)}`
-                        : " → SABR: chybí adresa nebo ustreamer config";
+                    // token vázaný na video - session token YouTube pro SABR neuzná
+                    const videoToken = await GetVideoPoToken(PROBE_VIDEO).catch(() => null);
+                    line += probeSabr && videoToken
+                        ? ` → ${await SabrProbe(probeSabr, (info.streaming_data?.adaptive_formats ?? []) as any[], videoToken)}`
+                        : " → SABR: chybí adresa, ustreamer config nebo token na video";
                 }
 
                 // Zkusit opravdu stáhnout první bajty - dešifrovanou (přes potoken /eval) nebo přímou URL

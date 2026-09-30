@@ -135,7 +135,7 @@ describe("SabrTrackStream", () => {
     const expected = (format: YouTubeFormat) => Math.floor(format.size / (SEGMENTS + 1)) * (SEGMENTS + 1);
 
     it("stáhne zvukovou stopu celou a po kusech do 8 MB", async () => {
-        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], AUDIO, true, { fetch: MockServer(), poToken: "abc" });
+        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], AUDIO, true, "test", { fetch: MockServer(), poToken: "abc" });
         const chunks = await Collect(stream);
 
         expect(chunks.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(expected(AUDIO));
@@ -144,7 +144,7 @@ describe("SabrTrackStream", () => {
     });
 
     it("stáhne obrazovou stopu", async () => {
-        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, { fetch: MockServer(), poToken: "abc" });
+        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, "test", { fetch: MockServer(), poToken: "abc" });
         const chunks = await Collect(stream);
 
         expect(chunks.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(expected(VIDEO));
@@ -153,14 +153,14 @@ describe("SabrTrackStream", () => {
     it("stopu s kompletními daty uzavře, i když knihovna na konci zaúpí", async () => {
         // ochrana 2 = googlevideo po poslední (prázdné) odpovědi hodí chybu,
         // ale data jsou celá -> `Resilient` má stream zavřít, ne shodit požadavek
-        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, { fetch: MockServer({ protection: 2 }), poToken: "abc" });
+        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, "test", { fetch: MockServer({ protection: 2 }), poToken: "abc" });
         const chunks = await Collect(stream);
 
         expect(chunks.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(expected(VIDEO));
     }, 60_000);
 
     it("useknutou stopu nevydává za hotovou", async () => {
-        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, { fetch: MockServer({ protection: 3, stopAfter: 2 }), poToken: "abc" });
+        const stream = await SabrTrackStream(SABR, [VIDEO], [AUDIO], VIDEO, false, "test", { fetch: MockServer({ protection: 3, stopAfter: 2 }), poToken: "abc" });
 
         await expect(Collect(stream)).rejects.toThrow();
     }, 60_000);

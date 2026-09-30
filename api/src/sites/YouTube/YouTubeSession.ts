@@ -25,11 +25,15 @@ export interface YouTubeSession {
 let cached: { session: YouTubeSession; at: number } | null = null;
 let inFlight: Promise<YouTubeSession | null> | null = null;
 
-async function Fetch(): Promise<YouTubeSession | null> {
+async function Fetch(contentBinding?: string): Promise<YouTubeSession | null> {
     const server = process.env["YT_SESSION_SERVER"];
     if (!server) return null;
 
-    const res = await Upstream(new URL("/get_pot", server), { method: "POST" }).catch(() => null);
+    const res = await Upstream(new URL("/get_pot", server), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(contentBinding ? { content_binding: contentBinding } : {}),
+    }).catch(() => null);
     if (!res || !res.ok) {
         console.error(`YouTube session: /get_pot vrátil ${res?.status ?? "nic"}`);
         return null;
@@ -70,4 +74,24 @@ export function GetYouTubeSession(): Promise<YouTubeSession | null> {
         .finally(() => { inFlight = null; });
 
     return inFlight;
+}
+
+/**
+ * Token vázaný na konkrétní video. SABR session token neuzná (ověřeno
+ * 2026-09-30: s ním `STREAM_PROTECTION_STATUS` zůstane 2 a stahování se po
+ * pár MB zastaví, s tímhle je 1 a stopa dojde celá).
+ */
+const byVideo = new Map<string, { token: string; at: number }>();
+
+export async function GetVideoPoToken(videoId: string): Promise<string | null> {
+    const known = byVideo.get(videoId);
+    if (known && Date.now() - known.at < RELOAD_INTERVAL_MS) return known.token;
+
+    const session = await Fetch(videoId);
+    if (!session) return null;
+
+    // starší záznamy uklidit, ať mapa neroste donekonečna
+    for (const [id, entry] of byVideo) if (Date.now() - entry.at > RELOAD_INTERVAL_MS) byVideo.delete(id);
+    byVideo.set(videoId, { token: session.poToken, at: Date.now() });
+    return session.poToken;
 }
