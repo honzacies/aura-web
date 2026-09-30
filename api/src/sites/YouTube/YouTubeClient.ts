@@ -331,6 +331,19 @@ export async function SabrFrom(info: any, yt: Innertube, client: Types.InnerTube
     };
 }
 
+/** Klient pro popisné údaje, když ten na streamy mlčí. */
+const METADATA_CLIENT: Types.InnerTubeClient = "IOS";
+
+async function MetadataFallback(yt: Innertube, videoId: string) {
+    try {
+        const info = await yt.getBasicInfo(videoId, { client: METADATA_CLIENT });
+        return info.basic_info.title ? info.basic_info : {};
+    } catch (err: any) {
+        console.error("YouTube: metadata z náhradního klienta selhala:", err?.message ?? err);
+        return {};
+    }
+}
+
 export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | YouTubeError> {
     let info;
     let yt: Innertube;
@@ -345,7 +358,11 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
 
     if (info.playability_status?.status !== "OK") return PlayabilityError(info.playability_status);
 
-    const basic = info.basic_info;
+    const basicInfo = info.basic_info;
+
+    // Klient, který vydá streamy, nemusí poslat popisné údaje - TV nevrací ani
+    // název. Když chybí, doptáme se jedním požadavkem klienta, co je posílá.
+    const basic = basicInfo.title ? basicInfo : { ...basicInfo, ...await MetadataFallback(yt, videoId) };
     if (basic.is_live) return "youtube_live";
     // YouTube občas místo videa vrátí „Video Not Available" stub s jiným ID
     if (basic.id !== videoId) return "youtube_unavailable";
@@ -367,9 +384,11 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
             .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || b.bitrate - a.bitrate)
             .map(f => [`${f.height}p-${f.codec}`, f] as const),
     ).values()];
+    // AAC napřed: do MP4 se zabalí bez řečí a přehraje ho všechno. Opus/WebM
+    // zůstává jako záloha pro videa, co AAC nemají.
     const audio = formats
         .filter(f => f.mimeType.startsWith("audio/"))
-        .sort((a, b) => b.bitrate - a.bitrate);
+        .sort((a, b) => Number(b.codec === "mp4a") - Number(a.codec === "mp4a") || b.bitrate - a.bitrate);
 
     const hlsManifestUrl = info.streaming_data?.hls_manifest_url ?? null;
     if (video.length === 0 && !hlsManifestUrl) return "youtube_no_streams";

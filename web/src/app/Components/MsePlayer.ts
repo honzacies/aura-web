@@ -60,6 +60,12 @@ function SniffMime(chunk: Uint8Array, kind: "video" | "audio", codecs: string | 
         return kind === "video" ? `video/mp4; codecs="${video}"` : `audio/mp4; codecs="${audio}"`;
     }
 
+    // WebM/Matroska - EBML hlavička. YouTube takhle posílá vp9 obraz a opus zvuk.
+    // Přesný řetězec kodeku tu stačí hrubý („vp9", „opus"), MSE ho takhle bere.
+    if (chunk[0] === 0x1a && chunk[1] === 0x45 && chunk[2] === 0xdf && chunk[3] === 0xa3) {
+        return kind === "video" ? 'video/webm; codecs="vp9"' : 'audio/webm; codecs="opus"';
+    }
+
     // ADTS AAC, případně uvozené ID3 tagem
     const isId3 = chunk[0] === 0x49 && chunk[1] === 0x44 && chunk[2] === 0x33;
     const isAdts = chunk[0] === 0xff && ((chunk[1] ?? 0) & 0xf6) === 0xf0;
