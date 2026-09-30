@@ -15,7 +15,7 @@
   "type": "module",
   "main": "index.ts",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "bun test"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",
@@ -27,6 +27,7 @@
     "youtubei.js": "17.0.1"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.2",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.2"
   }

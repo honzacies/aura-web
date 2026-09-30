@@ -69,7 +69,7 @@ export async function GenerateLocalSession(): Promise<YouTubeSession> {
 
     // přes Upstream = přes WARP jako zbytek provozu na Google (a s timeoutem)
     const atChallenge = Date.now();
-    const challenge = await getChallenge({ requestKey: REQUEST_KEY, fetchFunction: Upstream as typeof fetch });
+    const challenge = await getChallenge({ requestKey: REQUEST_KEY, fetchFunction: Upstream as unknown as typeof fetch });
     const interpreter = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
     if (!interpreter || !challenge.program || !challenge.globalName) {
         throw new Error("BotGuard výzva nemá interpreter nebo program");

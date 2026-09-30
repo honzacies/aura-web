@@ -40,5 +40,7 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
+  // Testy si typy pro `bun:test` řeší `bun test` sám, tsc kontroluje aplikaci.
+  "exclude": ["**/*.test.ts"]
 }

@@ -50,7 +50,7 @@ function Resilient(source: ReadableStream<Uint8Array>, expected: number, label: 
         async pull(controller) {
             if (rest) return Emit(controller, rest);
 
-            let result: ReadableStreamReadResult<Uint8Array>;
+            let result: Awaited<ReturnType<typeof reader.read>>;
             try {
                 result = await reader.read();
             } catch (err: any) {
@@ -100,20 +100,22 @@ export async function SabrTrackStream(
     audio: YouTubeFormat[],
     target: YouTubeFormat,
     wantsAudio: boolean,
+    /** Jen pro test - jinak se bere skutečný `fetch` přes WARP a token z kontejneru. */
+    deps?: { fetch?: typeof fetch; poToken?: string },
 ): Promise<ReadableStream<Uint8Array>> {
-    const session = await GetYouTubeSession();
-    if (!session) throw new Error("SABR potřebuje PO token (kontejner potoken, YT_SESSION_SERVER).");
+    const poToken = deps?.poToken ?? (await GetYouTubeSession())?.poToken;
+    if (!poToken) throw new Error("SABR potřebuje PO token (kontejner potoken, YT_SESSION_SERVER).");
 
     const counterpart = (wantsAudio ? video : audio)[0];
     if (!counterpart) throw new Error("SABR potřebuje obraz i zvuk, jeden z nich chybí.");
 
     const stream = new SabrStream({
         // přes Upstream = přes WARP a s timeoutem do hlaviček (tělo se streamuje dlouho)
-        fetch: (input, init) => Upstream(input as string | URL | Request, init as RequestInit, false),
+        fetch: deps?.fetch ?? ((input, init) => Upstream(input as string | URL | Request, init as RequestInit, false)),
         serverAbrStreamingUrl: sabr.url,
         videoPlaybackUstreamerConfig: sabr.ustreamerConfig,
         clientInfo: sabr.clientInfo,
-        poToken: session.poToken,
+        poToken,
         durationMs: target.durationMs,
         formats: [...video, ...audio].map(ToSabrFormat),
     });
@@ -122,6 +124,8 @@ export async function SabrTrackStream(
         videoFormat: wantsAudio ? counterpart.itag : target.itag,
         audioFormat: wantsAudio ? target.itag : counterpart.itag,
         enabledTrackTypes: wantsAudio ? EnabledTrackTypes.AUDIO_ONLY : EnabledTrackTypes.VIDEO_ONLY,
+        // Výchozích 10 pokusů znamená, že mrtvý stream drží klienta skoro minutu.
+        maxRetries: 3,
     });
 
     // Session vypršela - další pokus si musí vyžádat čerstvou player response
