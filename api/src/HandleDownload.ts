@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { ValidateURL } from "./utils/ValidateURL.js";
 import { FetchMetadataBasedOffContentType } from "./utils/FetchMetadataBasedOffContentType.js";
-import { RejectIfUnauthorized } from "./utils/AccessKey.js";
+import { HasAccessKey, RejectIfUnauthorized } from "./utils/AccessKey.js";
 import { UPSTREAM_FAILED } from "./utils/Upstream.js";
 import { ResolveSoundCloudShortlink } from "./sites/SoundCloud/SoundCloudClient.js";
 
@@ -37,7 +37,7 @@ export default async function HandleDownload(request: FastifyRequest, reply: Fas
     const rejected = RejectIfUnauthorized(contentType, request, reply)
     if (rejected) return rejected
 
-    const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url)
+    const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url, HasAccessKey(request))
 
     if (err || !res || !key) {
         // kód chyby ano (bez něj se selhání na serveru nedá dohledat), odkaz ne

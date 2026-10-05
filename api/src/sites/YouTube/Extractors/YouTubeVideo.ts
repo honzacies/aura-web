@@ -18,24 +18,25 @@ import { SabrTrackStream } from "../SabrStream.js";
  *    ani menší bloky, ani `&range=` v URL, ani čerstvá Innertube session).
  *    Kratší videa tím projdou celá, delší se useknou.
  */
-export default function YouTubeVideoExtractor(url: string): Promise<ExtractorResult> {
-    return ExtractYouTube(url, "YouTubeVideo");
+export default function YouTubeVideoExtractor(url: string, withCookies: boolean): Promise<ExtractorResult> {
+    return ExtractYouTube(url, "YouTubeVideo", withCookies);
 }
 
 /**
  * music.youtube.com/watch?v=… - stejná skladba jako video se stejným ID, jen
  * s popisem z hudebního klienta (pokud ho YouTube vydá), viz GetMusicDetails.
  */
-export function YouTubeMusicExtractor(url: string): Promise<ExtractorResult> {
-    return ExtractYouTube(url, "YouTubeMusic");
+export function YouTubeMusicExtractor(url: string, withCookies: boolean): Promise<ExtractorResult> {
+    return ExtractYouTube(url, "YouTubeMusic", withCookies);
 }
 
-async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic"): Promise<ExtractorResult> {
+/** `withCookies` = platný invite kód -> klient WEB s cookies účtu, jinak TV. */
+async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic", withCookies: boolean): Promise<ExtractorResult> {
     const videoId = ExtractVideoId(url);
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
 
     const [info, music] = await Promise.all([
-        GetVideoInfo(videoId),
+        GetVideoInfo(videoId, withCookies),
         content === "YouTubeMusic" ? GetMusicDetails(videoId) : {},
     ]);
     if (IsYouTubeError(info)) return ExtractFailed(`err.${info}`);
@@ -59,7 +60,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
 
     if (video.length === 0) return ExtractFailed("err.youtube_no_streams");
 
-    const key = SeshManager.create({ content, videoId, title, sabr, video, audio });
+    const key = SeshManager.create({ content, videoId, withCookies, title, sabr, video, audio });
 
     return {
         res: {
@@ -129,7 +130,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
 
     /** Podepsaná URL se po pár blocích vyčerpá - zkusíme si vyžádat novou. */
     const Refresh = async (): Promise<string | null> => {
-        const fresh = await GetVideoInfo(session.videoId);
+        const fresh = await GetVideoInfo(session.videoId, session.withCookies === true);
         if (IsYouTubeError(fresh)) return null;
         const pool = wantsAudio ? fresh.audio : fresh.video;
         return pool.find(f => f.height === target.height && f.codec === target.codec)?.url ?? null;

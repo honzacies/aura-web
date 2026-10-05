@@ -3,6 +3,7 @@ import { Upstream } from "../../utils/Upstream.js";
 import { GetVideoPoToken, GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
 import { SabrProbe } from "./SabrStream.js";
+import { CookieFetch, CookieHeader, HasYouTubeCookies } from "./YouTubeCookies.js";
 
 /**
  * YouTube přes Innertube (interní API jejich aplikací), stejně jako cobalt.
@@ -82,6 +83,19 @@ function GetInnertube(): Promise<Innertube> {
     return innertube;
 }
 
+/**
+ * Session s cookies účtu (klient WEB) - jen pro požadavky s invite kódem.
+ * Bez PO tokenu/visitor data z kontejneru potoken: ty patří k anonymní
+ * návštěvě, ne k účtu. SABR si token na video bere sám (GetVideoPoToken).
+ */
+let cookieInnertube: Promise<Innertube> | null = null;
+
+function GetCookieInnertube(): Promise<Innertube> {
+    cookieInnertube ??= Innertube.create({ retrieve_player: true, cookie: CookieHeader(), fetch: CookieFetch })
+        .catch(err => { cookieInnertube = null; throw err; });
+    return cookieInnertube;
+}
+
 /** Přihlášení ze správy - kód se objeví v AuthStatus() za pár sekund. */
 export async function SignInYouTube(): Promise<void> {
     StartSignIn(await GetInnertube());
@@ -136,25 +150,30 @@ async function RunClientProbe() {
 
     for (const [route, proxy] of PROBE_ROUTES) {
       // Přihlášení přes TV kód platí jen pro klienta TV - ostatním klientům
-      // YouTube na ten token odpoví chybou. Proto každá trasa dvakrát:
-      // jednou anonymně (jen PO token), jednou s účtem.
-      for (const withAuth of [false, true]) {
-        const mode = withAuth ? "s účtem" : "anonymně";
+      // YouTube na ten token odpoví chybou. Proto každá trasa třikrát:
+      // anonymně (jen PO token), s TV účtem a s cookies (pro WEB).
+      for (const mode of ["anonymně", "s TV účtem", "s cookies"] as const) {
+        if (mode === "s cookies" && !HasYouTubeCookies()) {
+            probe.lines.push(`${route} (s cookies): přeskočeno - cookies nejsou nahrané`);
+            continue;
+        }
         let yt: Innertube;
         try {
             yt = await Innertube.create({
                 retrieve_player: true, // kvůli zkušebnímu dešifrování níž
                 // trasa natvrdo pro test - nezávisle na YOUTUBE_PROXY běžícího API
                 fetch: (input, init) => fetch(input, { ...init, ...(proxy ? { proxy } : {}), signal: AbortSignal.timeout(15_000) } as RequestInit),
-                ...(session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
+                ...(mode === "s cookies"
+                    ? { cookie: CookieHeader() }
+                    : session ? { po_token: session.poToken, visitor_data: session.visitorData } : {}),
             });
-            if (withAuth) await AttachAuth(yt);
+            if (mode === "s TV účtem") await AttachAuth(yt);
         } catch (err: any) {
             probe.lines.push(`${route} (${mode}): session nejde založit (${err?.message ?? err})`);
             continue;
         }
-        if (withAuth && !yt.session.logged_in) {
-            probe.lines.push(`${route} (s účtem): přeskočeno - účet není přihlášený`);
+        if (mode !== "anonymně" && !yt.session.logged_in) {
+            probe.lines.push(`${route} (${mode}): přeskočeno - účet není přihlášený`);
             continue;
         }
 
@@ -368,12 +387,18 @@ function GetAnonymousInnertube(): Promise<Innertube> {
     return anonymous;
 }
 
-export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | YouTubeError> {
+/**
+ * `withCookies` = požadavek s platným invite kódem: klient WEB s cookies
+ * účtu (YouTubeCookies.ts). Bez nich, nebo když cookies nejsou nahrané, TV.
+ */
+export async function GetVideoInfo(videoId: string, withCookies = false): Promise<YouTubeVideoInfo | YouTubeError> {
+    const useCookies = withCookies && HasYouTubeCookies();
+    const client: Types.InnerTubeClient = useCookies ? "WEB" : VideoClient();
     let info;
     let yt: Innertube;
     try {
-        yt = await GetInnertube();
-        info = await yt.getBasicInfo(videoId, { client: VideoClient() });
+        yt = await (useCookies ? GetCookieInnertube() : GetInnertube());
+        info = await yt.getBasicInfo(videoId, { client });
     } catch (err: any) {
         console.error("YouTube: getBasicInfo selhal:", err?.message ?? err);
         if (err?.message === "This video is unavailable") return "youtube_unavailable";
@@ -391,7 +416,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
     // YouTube občas místo videa vrátí „Video Not Available" stub s jiným ID
     if (basic.id !== videoId) return "youtube_unavailable";
 
-    const sabr = await SabrFrom(info, yt, VideoClient());
+    const sabr = await SabrFrom(info, yt, client);
 
     // Adaptivní formáty, ne HLS: manifest má jen část videí, kdežto adaptive_formats
     // prakticky všechna. Stahují se po blocích (ChunkedStream), nebo - když YouTube

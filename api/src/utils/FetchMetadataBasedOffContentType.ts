@@ -18,6 +18,8 @@ export function ExtractFailed(err: string): ExtractorResult {
 export async function FetchMetadataBasedOffContentType(
     contentType: string,
     url: string,
+    /** Platný invite kód - YouTube pak jede přes cookies účtu (klient WEB). */
+    hasAccessKey = false,
 ): Promise<ExtractorResult> {
     if (contentType === "SoundCloudTrack") {
         return await SoundCloudTrackExtractor(url);
@@ -29,10 +31,10 @@ export async function FetchMetadataBasedOffContentType(
         return await HeroHeroPostExtractor(url);
     }
     if (contentType === "YouTubeVideo") {
-        return await YouTubeVideoExtractor(url);
+        return await YouTubeVideoExtractor(url, hasAccessKey);
     }
     if (contentType === "YouTubeMusic") {
-        return await YouTubeMusicExtractor(url);
+        return await YouTubeMusicExtractor(url, hasAccessKey);
     }
 
     return ExtractFailed("err.unsupported_content_type");

@@ -5,6 +5,7 @@ import { HeroHeroHealth, SoundCloudHealth, YouTubeHealth } from "./ServiceHealth
 import { PeekYouTubeSession } from "./sites/YouTube/YouTubeSession.js";
 import { ProbeResult, SignInYouTube, SignOutYouTube, StartClientProbe } from "./sites/YouTube/YouTubeClient.js";
 import { AuthStatus } from "./sites/YouTube/YouTubeAuth.js";
+import { CookieStatus } from "./sites/YouTube/YouTubeCookies.js";
 
 /**
  * Správa aury v Tool Suite - celá stránka je v `panel.html` (HTML/CSS/JS),
@@ -27,6 +28,15 @@ function AccountText(): string {
     if (auth.status === "signed_in") return "přihlášeno";
     if (auth.status === "error") return `chyba: ${auth.error}`;
     return "nepřihlášeno";
+}
+
+/** Cookie jar pro WEB - počet a rotace, nikdy hodnoty. */
+function CookiesText(): string {
+    const { count, usable, rotatedAt, rotation } = CookieStatus();
+    if (!count) return "nenahrané - všichni jedou přes TV";
+    if (!usable) return `${count} cookies, ale chybí SAPISID - nepoužívají se`;
+    const at = rotatedAt ? ` ${new Date(rotatedAt).toLocaleTimeString("cs-CZ")}` : "";
+    return `${count} cookies, rotace${at}: ${rotation}`;
 }
 
 /** Výsledek testu YouTube klientů jako text pro <pre> ve správě. */
@@ -67,6 +77,7 @@ export const AuraTool = defineTool({
                                     probe: ProbeText(),
                                     client: process.env["YOUTUBE_CLIENT"]?.trim().toUpperCase() || "TV",
                                     account: AccountText(),
+                                    cookies: CookiesText(),
                                 },
                             },
                             checks: {
@@ -81,6 +92,7 @@ export const AuraTool = defineTool({
                     env: [
                         { key: "AURA_ACCESS_KEY", secret: true },
                         { key: "HEROHERO_COOKIE", secret: true },
+                        { key: "YOUTUBE_COOKIES", secret: true },
                         { key: "YOUTUBE_PROXY" },
                         { key: "YOUTUBE_CLIENT" },
                         { key: "YT_SESSION_RELOAD_SECONDS" },
