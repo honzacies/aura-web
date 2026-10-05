@@ -43,22 +43,32 @@ const CONTROLS_IDLE_MS = 2500;
 /** Zvuk bitrate v masteru neudává - typická hodnota jen pro odhad velikosti ve frontě. */
 const AUDIO_BITRATE_ESTIMATE = 128_000;
 
-/** Nejlepší kvalita do 1080p, h264 přednostně (vp9 z HLS prohlížeče přes MSE nepřehrají všechny). */
+/**
+ * h264 (`avc1` v HLS, `h264` u YouTube). vp9 ani av1 většina prohlížečů přes MSE
+ * nepřehraje, takže se k nim sáhne, jen když h264 vůbec není.
+ */
+const IsH264 = (quality: HlsQuality) => quality.codecs?.startsWith("avc1") || quality.codecs === "h264";
+
+/** Nejlepší kvalita do 1080p, vždycky h264, pokud existuje. */
 function PlaybackQuality(qualities: HlsQuality[]): HlsQuality | undefined {
     const fits = (q: HlsQuality) => q.height !== null && q.height <= PLAYBACK_MAX_HEIGHT;
     // qualities jsou z API seřazené od nejlepší
-    return qualities.find(q => fits(q) && q.codecs?.startsWith("avc1"))
+    return qualities.find(q => fits(q) && IsH264(q))
         ?? qualities.find(fits)
         ?? qualities.at(-1);
 }
 
-/** Kvality do menu nastavení: jedna na výšku (h264 přednostně), jen do PLAYBACK_MAX_HEIGHT. */
+/**
+ * Kvality do menu nastavení: jedna na výšku, jen do PLAYBACK_MAX_HEIGHT.
+ * Jakmile je v nabídce aspoň jedno h264, ostatní kodeky se do menu nedostanou -
+ * přepnutím na vp9/av1 by si uživatel jen rozbil přehrávání.
+ */
 function PlaybackQualities(qualities: HlsQuality[]): PlayerQuality[] {
+    const playable = qualities.some(IsH264) ? qualities.filter(IsH264) : qualities;
     const byHeight = new Map<number, HlsQuality>();
-    for (const q of qualities) {
+    for (const q of playable) {
         if (q.height === null || q.height > PLAYBACK_MAX_HEIGHT) continue;
-        const current = byHeight.get(q.height);
-        if (!current || (!current.codecs?.startsWith("avc1") && q.codecs?.startsWith("avc1"))) byHeight.set(q.height, q);
+        if (!byHeight.has(q.height)) byHeight.set(q.height, q);
     }
     // qualities jsou z API seřazené od nejlepší, Map drží pořadí vložení
     return [{ id: "auto", label: "Auto" }, ...[...byHeight.values()].map(q => ({ id: q.id, label: `${q.height}p` }))];
