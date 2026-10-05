@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react"
 import Settings from "./Settings";
 
 /** Co umí API (ValidateURL + extraktory). Při přidání nové služby doplnit i sem. */
-const SUPPORTED_SITES = ["soundcloud", "herohero", "youtube"];
+const SUPPORTED_SITES = ["soundcloud", "herohero", "youtube", "youtube music"];
 
 export type Tab = "download" | "remux";
 

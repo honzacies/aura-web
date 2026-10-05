@@ -75,8 +75,8 @@ export default function CenterDownload() {
                 setContent(<SoundCloudPlaylist key={json.sig} json={json.response} />);
             } else if (json.identifiedContentType === "HeroHeroPost") {
                 setContent(<HeroHeroPost key={json.sig} json={json.response} sig={json.sig} />);
-            } else if (json.identifiedContentType === "YouTubeVideo") {
-                setContent(<YouTubeVideo key={json.sig} json={json.response} sig={json.sig} />);
+            } else if (json.identifiedContentType === "YouTubeVideo" || json.identifiedContentType === "YouTubeMusic") {
+                setContent(<YouTubeVideo key={json.sig} json={json.response} sig={json.sig} isMusic={json.identifiedContentType === "YouTubeMusic"} />);
             } else {
                 setError("aura can't show this type of content yet.");
             }

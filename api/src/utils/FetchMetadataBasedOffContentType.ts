@@ -1,7 +1,7 @@
 import SoundCloudTrackExtractor from "../sites/SoundCloud/Extractors/SoundCloudTrack.js";
 import SoundCloudPlaylistExtractor from "../sites/SoundCloud/Extractors/SoundCloudPlaylist.js";
 import HeroHeroPostExtractor from "../sites/HeroHero/Extractors/HeroHeroPost.js";
-import YouTubeVideoExtractor from "../sites/YouTube/Extractors/YouTubeVideo.js";
+import YouTubeVideoExtractor, { YouTubeMusicExtractor } from "../sites/YouTube/Extractors/YouTubeVideo.js";
 
 export interface ExtractorResult {
     res: object | null;
@@ -30,6 +30,9 @@ export async function FetchMetadataBasedOffContentType(
     }
     if (contentType === "YouTubeVideo") {
         return await YouTubeVideoExtractor(url);
+    }
+    if (contentType === "YouTubeMusic") {
+        return await YouTubeMusicExtractor(url);
     }
 
     return ExtractFailed("err.unsupported_content_type");

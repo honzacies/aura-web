@@ -110,7 +110,7 @@ function VideoClient(): Types.InnerTubeClient {
  * to dá zjistit jen na serveru. Běží na pozadí - agent Tool Suite čeká na
  * akci jen 5 s; výsledek je v `ProbeResult()`.
  */
-const PROBE_CLIENTS: Types.InnerTubeClient[] = ["IOS", "WEB", "MWEB", "ANDROID", "ANDROID_VR", "TV", "TV_SIMPLY", "TV_EMBEDDED", "WEB_EMBEDDED"];
+const PROBE_CLIENTS: Types.InnerTubeClient[] = ["IOS", "WEB", "MWEB", "ANDROID", "ANDROID_VR", "TV", "TV_SIMPLY", "TV_EMBEDDED", "WEB_EMBEDDED", "YTMUSIC"];
 const PROBE_ROUTES: Array<[label: string, proxy: string | undefined]> = [["napřímo", undefined], ["WARP", "http://warp:1080"]];
 const PROBE_VIDEO = "jNQXAC9IVRw"; // „Me at the zoo" - existuje odjakživa
 
@@ -255,15 +255,16 @@ export interface SabrSession {
     clientInfo: { clientName: number; clientVersion: string };
 }
 
+/** `basic_info` přesně tak, jak ho vrací youtubei.js (videoDetails z YouTube). */
+export type YouTubeBasicInfo = Awaited<ReturnType<Innertube["getBasicInfo"]>>["basic_info"];
+
 export interface YouTubeVideoInfo {
-    id: string;
-    title: string;
-    author: string;
-    channelId: string | null;
-    duration: number | null;
-    viewCount: number | null;
-    description: string | null;
-    thumbnail: string | null;
+    /**
+     * Popisné údaje beze změn - názvy polí jsou YouTube/youtubei.js (`title`,
+     * `author`, `channel_id`, `view_count`, `short_description`, `thumbnail[]`…).
+     * Ručně se upravuje jen seznam formátů (`video`, `audio`).
+     */
+    details: YouTubeBasicInfo;
     /** Když ho video má, je to lepší cesta - nemá bajtový strop (viz níž). */
     hlsManifestUrl: string | null;
     /** Když je vyplněná, formáty bez `url` se dají stáhnout protokolem SABR. */
@@ -334,14 +335,37 @@ export async function SabrFrom(info: any, yt: Innertube, client: Types.InnerTube
 /** Klient pro popisné údaje, když ten na streamy mlčí. */
 const METADATA_CLIENT: Types.InnerTubeClient = "IOS";
 
-async function MetadataFallback(yt: Innertube, videoId: string) {
+async function MetadataFallback(yt: Innertube, videoId: string, client: Types.InnerTubeClient = METADATA_CLIENT) {
     try {
-        const info = await yt.getBasicInfo(videoId, { client: METADATA_CLIENT });
+        const info = await yt.getBasicInfo(videoId, { client });
         return info.basic_info.title ? info.basic_info : {};
     } catch (err: any) {
-        console.error("YouTube: metadata z náhradního klienta selhala:", err?.message ?? err);
+        console.error(`YouTube: metadata z klienta ${client} selhala:`, err?.message ?? err);
         return {};
     }
+}
+
+/**
+ * YouTube Music: stream jde stejnou cestou jako video (TV klient + přihlášení
+ * přes TV kód + SABR - skladba je obyčejné video se stejným ID). Navíc se
+ * zkusí popisné údaje z hudebního klienta YTMUSIC (čtvercový obal, interpret
+ * „- Topic"); token z TV kódu YTMUSIC nepřijme a na serveru ho může zastavit
+ * bot kontrola - pak zůstanou údaje z videa. Prázdný objekt = nepovedlo se.
+ */
+export async function GetMusicDetails(videoId: string): Promise<Partial<YouTubeBasicInfo>> {
+    const yt = await GetAnonymousInnertube().catch(() => null);
+    return yt ? MetadataFallback(yt, videoId, "YTMUSIC") : {};
+}
+
+/**
+ * Session BEZ přihlášení - sdílená `GetInnertube()` nese token z TV kódu a ten
+ * YouTube u jiných klientů než TV odmítne (viz komentář u GetInnertube).
+ */
+let anonymous: Promise<Innertube> | null = null;
+function GetAnonymousInnertube(): Promise<Innertube> {
+    anonymous ??= Innertube.create({ retrieve_player: false, fetch: (input, init) => Upstream(input, init) })
+        .catch(err => { anonymous = null; throw err; });
+    return anonymous;
 }
 
 export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | YouTubeError> {
@@ -393,23 +417,7 @@ export async function GetVideoInfo(videoId: string): Promise<YouTubeVideoInfo | 
     const hlsManifestUrl = info.streaming_data?.hls_manifest_url ?? null;
     if (video.length === 0 && !hlsManifestUrl) return "youtube_no_streams";
 
-    // Největší náhled; maxresdefault existuje jen u části videí, proto ne natvrdo
-    const thumbnail = [...(basic.thumbnail ?? [])].sort((a, b) => b.width - a.width)[0]?.url ?? null;
-
-    return {
-        id: videoId,
-        title: basic.title?.trim() ?? videoId,
-        author: basic.author?.replace("- Topic", "").trim() ?? "",
-        channelId: basic.channel_id ?? null,
-        duration: basic.duration ?? null,
-        viewCount: basic.view_count ?? null,
-        description: basic.short_description ?? null,
-        thumbnail,
-        hlsManifestUrl,
-        sabr,
-        video,
-        audio,
-    };
+    return { details: basic, hlsManifestUrl, sabr, video, audio };
 }
 
 export function IsYouTubeError(value: unknown): value is YouTubeError {

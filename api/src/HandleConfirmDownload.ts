@@ -45,7 +45,8 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
         }, reply)
     }
 
-    if (Sesh.content === "YouTubeVideo") {
+    // hudba se streamuje úplně stejně jako video (stejné ID, stejné formáty)
+    if (Sesh.content === "YouTubeVideo" || Sesh.content === "YouTubeMusic") {
         return await YouTubeVideoPipe(Sesh, {
             mode: body.mode,
             quality: body.quality || "auto",

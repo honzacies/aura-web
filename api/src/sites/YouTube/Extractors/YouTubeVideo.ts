@@ -5,7 +5,7 @@ import { ChunkedStream } from "../../../utils/ChunkedStream.js";
 import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
-import { ExtractVideoId, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
+import { ExtractVideoId, GetMusicDetails, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
 import { SabrTrackStream } from "../SabrStream.js";
 
 /**
@@ -18,23 +18,40 @@ import { SabrTrackStream } from "../SabrStream.js";
  *    ani menší bloky, ani `&range=` v URL, ani čerstvá Innertube session).
  *    Kratší videa tím projdou celá, delší se useknou.
  */
-export default async function YouTubeVideoExtractor(
-    url: string,
-): Promise<ExtractorResult> {
+export default function YouTubeVideoExtractor(url: string): Promise<ExtractorResult> {
+    return ExtractYouTube(url, "YouTubeVideo");
+}
+
+/**
+ * music.youtube.com/watch?v=… - stejná skladba jako video se stejným ID, jen
+ * s popisem z hudebního klienta (pokud ho YouTube vydá), viz GetMusicDetails.
+ */
+export function YouTubeMusicExtractor(url: string): Promise<ExtractorResult> {
+    return ExtractYouTube(url, "YouTubeMusic");
+}
+
+async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic"): Promise<ExtractorResult> {
     const videoId = ExtractVideoId(url);
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
 
-    const info = await GetVideoInfo(videoId);
+    const [info, music] = await Promise.all([
+        GetVideoInfo(videoId),
+        content === "YouTubeMusic" ? GetMusicDetails(videoId) : {},
+    ]);
     if (IsYouTubeError(info)) return ExtractFailed(`err.${info}`);
 
-    const { hlsManifestUrl, sabr, video, audio, ...meta } = info;
+    const { hlsManifestUrl, sabr, video, audio } = info;
+    // basic_info beze změn; u hudby navrch to, co poslal klient YTMUSIC
+    const details = { ...info.details, ...music };
+    const title = details.title ?? videoId;
+    const duration = details.duration ?? null;
 
     if (hlsManifestUrl) {
         const loaded = await LoadHlsStream(hlsManifestUrl, 0);
         if (loaded) {
-            const key = SeshManager.create({ content: "YouTubeVideo", title: info.title, streams: [loaded.session] });
+            const key = SeshManager.create({ content, title, streams: [loaded.session] });
             return {
-                res: { video: meta, stream: { index: 0, duration: info.duration, ...loaded.public } },
+                res: { video: details, stream: { index: 0, duration, ...loaded.public } },
                 key,
             };
         }
@@ -42,14 +59,14 @@ export default async function YouTubeVideoExtractor(
 
     if (video.length === 0) return ExtractFailed("err.youtube_no_streams");
 
-    const key = SeshManager.create({ content: "YouTubeVideo", videoId, title: info.title, sabr, video, audio });
+    const key = SeshManager.create({ content, videoId, title, sabr, video, audio });
 
     return {
         res: {
-            video: meta,
+            video: details,
             stream: {
                 index: 0,
-                duration: info.duration,
+                duration,
                 hasAudioOnly: audio.length > 0,
                 qualities: video.map(f => ({
                     id: `${f.height}p-${f.codec}`,

@@ -36,6 +36,12 @@ const Services = [
     {
         domains: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'],
         routes: [
+            // music.youtube.com/watch?v=<id> - MUSÍ být před obecným /watch, jinak
+            // by se skladba chytla jako YouTubeVideo (doména spadá pod youtube.com)
+            {
+                type: 'YouTubeMusic',
+                match: (parsed: URL) => parsed.hostname === 'music.youtube.com' && parsed.pathname === '/watch' && Boolean(parsed.searchParams.get('v')),
+            },
             // path is /playlist and query param is &list=<id>
             {
                 type: 'YouTubePlaylist',
