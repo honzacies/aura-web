@@ -2,6 +2,7 @@
 
 import { Avatar } from "@heroui/react";
 import { Fragment, useState } from "react";
+import { Ambient } from "../Ambient";
 import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
 import { FormatTime } from "../MediaControls";
 import { useCoverGradient } from "../useCoverGradient";
@@ -95,8 +96,8 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
 
     return (
         <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
-            <div className="relative p-4 rounded-2xl w-xl overflow-hidden shadow-2xl">
-                <div className="absolute inset-0 pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div className="relative p-4 rounded-2xl w-xl shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
                     <img ref={imgRef} src={thumbnail} alt="Color source" className="hidden" />
                 </div>
 
@@ -106,11 +107,11 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
                         <p className="text-white">{isMusic ? "youtube music" : "youtube"}</p>
                     </div>
 
-                    <div
-                        className="relative mx-auto rounded-xl overflow-hidden"
-                        style={{ aspectRatio: ratio, width: `min(100%, calc(70vh * ${ratio}))` }}
-                    >
-                        <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={title} />
+                    <div className="relative mx-auto" style={{ aspectRatio: ratio, width: `min(100%, calc(70vh * ${ratio}))` }}>
+                        <Ambient image={thumbnail} />
+                        <div className="h-full w-full rounded-xl overflow-hidden">
+                            <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={title} />
+                        </div>
                     </div>
 
                     <div>

@@ -2,14 +2,15 @@
 
 /**
  * Nastavení přehrávače jako ozubené kolečko na YouTube: rychlost, kvalita,
- * časovač vypnutí a opakování. Bez stabilní hlasitosti, zesílení hlasu
- * a kinematického osvětlení (výslovně nechtěné).
+ * časovač vypnutí, opakování a ambient mode (Ambient.tsx). Bez stabilní
+ * hlasitosti a zesílení hlasu (výslovně nechtěné).
  *
  * Menu se vykresluje uvnitř ovládání, ne v portálu - ve fullscreenu je vidět
  * jen obsah fullscreen prvku, portál do <body> by zmizel.
  */
 
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { SetAmbient, useAmbientMode } from "./Ambient";
 import { type IconName, MaterialIcon } from "./PlayerIcons";
 
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -70,6 +71,7 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
     const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
     const [now, setNow] = useState(() => Date.now());
     const rootRef = useRef<HTMLDivElement>(null);
+    const isAmbient = useAmbientMode();
 
     const [maxHeight, setMaxHeight] = useState(288);
 
@@ -179,6 +181,7 @@ export function PlayerSettings({ mediaRef, qualities, quality, onQualityChange, 
                             )}
                             <Row icon="sleep" label="Sleep timer" value={sleepLeft === null ? "Off" : `${sleepLeft} min`} onSelect={() => setPage("sleep")} />
                             <Row icon="loop" label="Loop" value={isLooping ? "On" : "Off"} onSelect={ToggleLoop} isToggle />
+                            <Row icon="ambient" label="Ambient mode" value={isAmbient ? "On" : "Off"} onSelect={() => SetAmbient(!isAmbient)} isToggle />
                         </>
                     )}
 

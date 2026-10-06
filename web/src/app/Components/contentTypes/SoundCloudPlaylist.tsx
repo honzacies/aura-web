@@ -2,6 +2,7 @@
 
 import { Avatar, Button } from "@heroui/react";
 import dayjs from "dayjs";
+import { Ambient } from "../Ambient";
 import { MaterialIcon } from "../PlayerIcons";
 import { useCoverGradient } from "../useCoverGradient";
 import { ArtworkUrl, BestPreset, DownloadSoundCloudTrack, ResolveTrack } from "./SoundCloudDownload";
@@ -55,8 +56,8 @@ export default function SoundCloudPlaylist({ json }: { json: SoundCloudPlaylist 
 
     return (
         <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
-            <div className="relative p-4 rounded-2xl w-lg overflow-hidden shadow-2xl">
-                <div className="absolute inset-0 pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div className="relative p-4 rounded-2xl w-lg shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
                     <img ref={imgRef} src={artworkUrl} alt="Color source" className="hidden" />
                 </div>
 
@@ -67,7 +68,12 @@ export default function SoundCloudPlaylist({ json }: { json: SoundCloudPlaylist 
                     </div>
 
                     <div className="flex flex-row gap-4">
-                        {artworkUrl ? <img src={artworkUrl} draggable={false} alt="Artwork" className="size-32 shrink-0 rounded-xl object-cover shadow-md" /> : null}
+                        {artworkUrl ? (
+                            <div className="relative size-32 shrink-0">
+                                <Ambient image={artworkUrl} />
+                                <img src={artworkUrl} draggable={false} alt="Artwork" className="size-32 rounded-xl object-cover shadow-md" />
+                            </div>
+                        ) : null}
                         <div className="flex min-w-0 flex-col justify-end gap-1">
                             <h1 className="font-bold text-[20px] leading-6 text-white line-clamp-2">{json.title}</h1>
                             <p className="text-white text-xs">

@@ -4,6 +4,7 @@ import { Avatar } from "@heroui/react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useMemo, useState } from "react";
+import { Ambient } from "../Ambient";
 import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
 import { useCoverGradient } from "../useCoverGradient";
 
@@ -95,8 +96,8 @@ export default function HeroHeroPost({ json, sig }: { json: HeroHeroResponse; si
 
     return (
         <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
-            <div className="relative p-4 rounded-2xl w-xl overflow-hidden shadow-2xl">
-                <div className="absolute inset-0 pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div className="relative p-4 rounded-2xl w-xl shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
                     <img ref={imgRef} src={thumbnail} alt="Color source" className="hidden" />
                 </div>
 
@@ -112,43 +113,46 @@ export default function HeroHeroPost({ json, sig }: { json: HeroHeroResponse; si
                     </div>
 
                     {/* Scéna s aktivním assetem */}
-                    <div className="relative rounded-xl overflow-hidden bg-black/40 aspect-video flex items-center justify-center">
-                        {isYoutube && asset?.id ? (
-                            <iframe
-                                className="w-full h-full"
-                                src={`https://www.youtube.com/embed/${asset.id}`}
-                                title={post.title ?? "YouTube"}
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                            />
-                        ) : isVideo ? (
-                            // key: přepnutí v galerii = nový přehrávač, starý stream se odpojí
-                            <VideoPlayer key={activeIndex} sig={sig} stream={stream} index={activeIndex} thumbnail={thumbnail} title={post.title ?? "Preview"} />
-                        ) : (
-                            <>
-                                {thumbnail && <img src={thumbnail} alt={post.title ?? "Preview"} draggable={false} className="w-full h-full object-cover" />}
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                                    {asset?.url ? (
-                                        <a href={asset.url} target="_blank" rel="noreferrer" className="text-white text-xs underline">
-                                            {asset.name ?? "Open attachment"}
-                                        </a>
-                                    ) : (
-                                        <p className="text-white/70 text-xs">This asset can't be played ({asset?.__typename})</p>
-                                    )}
-                                </div>
-                            </>
-                        )}
+                    <div className="relative">
+                        <Ambient key={activeIndex} image={thumbnail} />
+                            <div className="relative rounded-xl overflow-hidden bg-black/40 aspect-video flex items-center justify-center">
+                            {isYoutube && asset?.id ? (
+                                <iframe
+                                    className="w-full h-full"
+                                    src={`https://www.youtube.com/embed/${asset.id}`}
+                                    title={post.title ?? "YouTube"}
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                    allowFullScreen
+                                />
+                            ) : isVideo ? (
+                                // key: přepnutí v galerii = nový přehrávač, starý stream se odpojí
+                                <VideoPlayer key={activeIndex} sig={sig} stream={stream} index={activeIndex} thumbnail={thumbnail} title={post.title ?? "Preview"} />
+                            ) : (
+                                <>
+                                    {thumbnail && <img src={thumbnail} alt={post.title ?? "Preview"} draggable={false} className="w-full h-full object-cover" />}
+                                    <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+                                        {asset?.url ? (
+                                            <a href={asset.url} target="_blank" rel="noreferrer" className="text-white text-xs underline">
+                                                {asset.name ?? "Open attachment"}
+                                            </a>
+                                        ) : (
+                                            <p className="text-white/70 text-xs">This asset can't be played ({asset?.__typename})</p>
+                                        )}
+                                    </div>
+                                </>
+                            )}
 
-                        {assets.length > 1 && (
-                            <>
-                                <button type="button" aria-label="Previous" onClick={() => setActiveIndex((activeIndex - 1 + assets.length) % assets.length)} className="absolute left-2 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/50 p-1 cursor-pointer hover:bg-black/70">
-                                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-white" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fillRule="evenodd" clipRule="evenodd" d="M16.203 2.964a3.292 3.292 0 0 1 0 4.655l-4.256 4.256 4.256 4.256a3.292 3.292 0 0 1-4.656 4.655l-6.583-6.583a3.292 3.292 0 0 1 0-4.656l6.583-6.583a3.292 3.292 0 0 1 4.656 0Z" /></svg>
-                                </button>
-                                <button type="button" aria-label="Next" onClick={() => setActiveIndex((activeIndex + 1) % assets.length)} className="absolute right-2 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/50 p-1 cursor-pointer hover:bg-black/70">
-                                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-white" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fillRule="evenodd" clipRule="evenodd" d="M7.797 20.786a3.292 3.292 0 0 1 0-4.655l4.256-4.256-4.256-4.256a3.292 3.292 0 1 1 4.656-4.655l6.583 6.583a3.292 3.292 0 0 1 0 4.656l-6.583 6.583a3.292 3.292 0 0 1-4.656 0Z" /></svg>
-                                </button>
-                            </>
-                        )}
+                            {assets.length > 1 && (
+                                <>
+                                    <button type="button" aria-label="Previous" onClick={() => setActiveIndex((activeIndex - 1 + assets.length) % assets.length)} className="absolute left-2 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/50 p-1 cursor-pointer hover:bg-black/70">
+                                        <svg viewBox="0 0 24 24" className="h-4 w-4 fill-white" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fillRule="evenodd" clipRule="evenodd" d="M16.203 2.964a3.292 3.292 0 0 1 0 4.655l-4.256 4.256 4.256 4.256a3.292 3.292 0 0 1-4.656 4.655l-6.583-6.583a3.292 3.292 0 0 1 0-4.656l6.583-6.583a3.292 3.292 0 0 1 4.656 0Z" /></svg>
+                                    </button>
+                                    <button type="button" aria-label="Next" onClick={() => setActiveIndex((activeIndex + 1) % assets.length)} className="absolute right-2 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/50 p-1 cursor-pointer hover:bg-black/70">
+                                        <svg viewBox="0 0 24 24" className="h-4 w-4 fill-white" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fillRule="evenodd" clipRule="evenodd" d="M7.797 20.786a3.292 3.292 0 0 1 0-4.655l4.256-4.256-4.256-4.256a3.292 3.292 0 1 1 4.656-4.655l6.583 6.583a3.292 3.292 0 0 1 0 4.656l-6.583 6.583a3.292 3.292 0 0 1-4.656 0Z" /></svg>
+                                    </button>
+                                </>
+                            )}
+                        </div>
                     </div>
 
                     {assets.length > 1 && (
