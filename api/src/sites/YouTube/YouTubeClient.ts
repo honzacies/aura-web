@@ -93,11 +93,44 @@ function GetInnertube(): Promise<Innertube> {
  * návštěvě, ne k účtu. SABR si token na video bere sám (GetVideoPoToken).
  */
 let cookieInnertube: Promise<Innertube> | null = null;
+let cookieInnertubeAt = 0;
+/** PO token na účet platí hodiny; session (a s ní token) se obnoví po čtvrt hodině jako ostatní. */
+const COOKIE_SESSION_MS = 15 * 60_000;
 
 function GetCookieInnertube(): Promise<Innertube> {
-    cookieInnertube ??= Innertube.create({ retrieve_player: true, cookie: CookieHeader(), fetch: CookieFetch })
-        .catch(err => { cookieInnertube = null; throw err; });
+    if (cookieInnertube && Date.now() - cookieInnertubeAt > COOKIE_SESSION_MS) cookieInnertube = null;
+    if (!cookieInnertube) {
+        cookieInnertubeAt = Date.now();
+        cookieInnertube = Innertube.create({ retrieve_player: true, cookie: CookieHeader(), fetch: CookieFetch })
+            .then(async yt => { await AttachAccountPoToken(yt); return yt; })
+            .catch(err => { cookieInnertube = null; throw err; });
+    }
     return cookieInnertube;
+}
+
+/**
+ * Webové klienty (WEB, YTMUSIC = WEB_REMIX) bez PO tokenu v URL (`pot`)
+ * googlevideo odmítne (403 → err.youtube_stream_unavailable; 2026-10-06 na
+ * YouTube Music s cookies). Přihlášenému účtu musí být token vázaný na účet
+ * (`datasyncId` z odpovědi Innertube, jako v yt-dlp), ne na anonymní návštěvu.
+ * youtubei.js pak `pot` přidá do každé dešifrované URL sám (Player.decipher).
+ */
+async function AttachAccountPoToken(yt: Innertube): Promise<void> {
+    try {
+        const res = await yt.actions.execute("/guide", { client: "WEB" });
+        const datasyncId: string | undefined = (res.data as any)?.responseContext?.mainAppWebResponseContext?.datasyncId;
+        const accountId = datasyncId?.split("||")[0];
+        if (!accountId) {
+            console.error("YouTube: odpověď s cookies nemá datasyncId - cookies nejspíš neplatné nebo odhlášené");
+            return;
+        }
+        const token = await GetVideoPoToken(accountId);
+        if (!token) return;
+        yt.session.po_token = token;
+        if (yt.session.player) yt.session.player.po_token = token;
+    } catch (err: any) {
+        console.error("YouTube: PO token pro účet s cookies selhal:", err?.message ?? err);
+    }
 }
 
 /** Přihlášení ze správy - kód se objeví v AuthStatus() za pár sekund. */

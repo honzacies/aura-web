@@ -83,6 +83,10 @@ export function GetYouTubeSession(): Promise<YouTubeSession | null> {
  */
 const byVideo = new Map<string, { token: string; at: number }>();
 
+/**
+ * Token vázaný na `videoId` (SABR) - nebo na cokoliv jiného, co se předá:
+ * pro účet s cookies je to jeho datasyncId (viz AttachAccountPoToken).
+ */
 export async function GetVideoPoToken(videoId: string): Promise<string | null> {
     const known = byVideo.get(videoId);
     if (known && Date.now() - known.at < RELOAD_INTERVAL_MS) return known.token;

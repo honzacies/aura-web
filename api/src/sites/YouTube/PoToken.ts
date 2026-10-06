@@ -220,6 +220,6 @@ async function CreateMinter(): Promise<NonNullable<typeof minter>> {
 export async function GenerateLocalSession(contentBinding?: string): Promise<YouTubeSession> {
     const { mint, visitorData } = await GetMinter();
     const poToken = await mint(contentBinding ?? visitorData);
-    console.log(`[potoken] token na ${contentBinding ? "video" : "visitor data"}: ${poToken.length} znaků`);
+    console.log(`[potoken] token na ${contentBinding ? "vazbu (video/účet)" : "visitor data"}: ${poToken.length} znaků`);
     return { poToken, visitorData };
 }

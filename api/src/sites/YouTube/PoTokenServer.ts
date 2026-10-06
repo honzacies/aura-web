@@ -76,7 +76,7 @@ createServer(async (request, response) => {
     }
 
     // ID videa do logu ne - co kdo stahuje, se nesbírá
-    console.log(`[potoken] /get_pot${binding ? " na video" : ""}${inFlight ? " (čeká se na běžící generování)" : ""}`);
+    console.log(`[potoken] /get_pot${binding ? " s vazbou (video/účet)" : ""}${inFlight ? " (čeká se na běžící generování)" : ""}`);
 
     // Souběh musí počkat - BotGuard má jeden sdílený jsdom.
     const previous = inFlight;

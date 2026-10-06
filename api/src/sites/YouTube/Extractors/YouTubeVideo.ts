@@ -191,7 +191,10 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
 
     // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
     if (!target.url) {
-        if (!session.sabr) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+        if (!session.sabr) {
+            console.error("YouTube: formát nemá URL a SABR chybí");
+            return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+        }
         const body = await SabrTrackStream(session.sabr, videos, audios, target, wantsAudio, session.videoId).catch((err: any) => {
             console.error("YouTube: SABR stream selhal:", err?.message ?? err);
             return null;
@@ -204,7 +207,11 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     }
 
     const url = await ResolveUrl(target, Refresh);
-    if (!url) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+    if (!url) {
+        // jen kód, ne URL (podepsaná, s IP) - typicky 403 z googlevideo
+        console.error(`YouTube: URL formátu ${target.itag} neprošla ani po obnovení`);
+        return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+    }
 
     reply.headers(StreamHeaders(mimeType, name, target.size));
     return reply.send(ChunkedStream(url, target.size, Refresh));
