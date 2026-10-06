@@ -62,7 +62,13 @@ export async function CookieFetch(input: string | URL | Request, init: RequestIn
     return response;
 }
 
-const ROTATE_EVERY_MS = 10 * 60_000;
+/**
+ * Prohlížeč rotuje zhruba jednou za hodinu; po 10 min hlásil Google 429
+ * (2026-10-06). Po 429 se interval zdvojí (max 6 h), po úspěchu se vrátí.
+ */
+const ROTATE_EVERY_MS = 60 * 60_000;
+const ROTATE_MAX_MS = 6 * 60 * 60_000;
+let rotateDelay = ROTATE_EVERY_MS;
 const rotation: { at: string | null; status: string } = { at: null, status: "zatím ne" };
 
 /**
@@ -83,16 +89,23 @@ async function RotateCookies(): Promise<void> {
             body: '[000,"-0000000000000000000"]',
         });
         await response.body?.cancel().catch(() => undefined);
-        rotation.status = response.ok ? "OK" : `HTTP ${response.status}`;
+        // Google „neobvyklý provoz" = přesměrování na /sorry/ (captcha) - hlavně IP z VPN jako WARP
+        const isCaptcha = new URL(response.url || "https://x/").pathname.startsWith("/sorry/");
+        rotation.status = response.ok ? "OK" : isCaptcha ? `captcha (Google /sorry/, HTTP ${response.status})` : `HTTP ${response.status}`;
+        rotateDelay = response.ok ? ROTATE_EVERY_MS : response.status === 429 ? Math.min(rotateDelay * 2, ROTATE_MAX_MS) : rotateDelay;
     } catch (err: any) {
         rotation.status = `chyba (${err?.name ?? "?"})`;
     }
     rotation.at = new Date().toISOString();
 }
 
+/** Další rotace až po doběhnutí předchozí - interval se mění podle odpovědi (429). */
+function ScheduleRotation() {
+    setTimeout(() => void RotateCookies().finally(ScheduleRotation), rotateDelay).unref();
+}
+
 if (HasYouTubeCookies()) {
-    void RotateCookies();
-    setInterval(() => void RotateCookies(), ROTATE_EVERY_MS).unref();
+    void RotateCookies().finally(ScheduleRotation);
 }
 
 /** Pro správu - nikdy hodnoty, jen kolik jich je a jak dopadla rotace. */

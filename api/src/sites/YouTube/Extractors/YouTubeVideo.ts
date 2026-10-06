@@ -5,7 +5,7 @@ import { ChunkedStream } from "../../../utils/ChunkedStream.js";
 import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
 import { Dimensions, type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
-import { ExtractVideoId, GetMusicDetails, GetVideoInfo, GetWatchPage, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
+import { ExtractVideoId, GetMusicDetails, GetVideoInfo, GetWatchPage, IsYouTubeError, type SabrSession, type YouTubeFormat } from "../YouTubeClient.js";
 import { SabrTrackStream } from "../SabrStream.js";
 
 /**
@@ -144,17 +144,58 @@ async function ResolveUrl(
 ): Promise<string | null> {
     if (!format.url) return null;
 
+    let status = "síť";
     for (let attempt = 0; attempt < 2; attempt++) {
         // Upstream = timeout; holý fetch by na zaseklém googlevideo visel donekonečna
         const probe = await Upstream(format.url as string, { headers: { Range: "bytes=0-1" } }, false).catch(() => null);
         await probe?.body?.cancel().catch(() => { });
         if (probe?.ok) return format.url as string;
+        status = String(probe?.status ?? "síť");
 
         const fresh = await refresh().catch(() => null);
-        if (!fresh) return null;
+        if (!fresh) break;
         format = { ...format, url: fresh };
     }
+    // jen itag a status, ne URL (podepsaná, s IP)
+    console.error(`YouTube: URL formátu ${format.itag} neprošla ani po obnovení (${status})`);
     return null;
+}
+
+/** Odkud se stopa bere - session z /download, nebo záložní TV (viz YouTubeVideoPipe). */
+interface FormatSource {
+    videoId: string;
+    withCookies: boolean;
+    isMusic: boolean;
+    sabr: SabrSession | null;
+    video: YouTubeFormat[];
+    audio: YouTubeFormat[];
+}
+
+/** Otevře jednu stopu: bez URL přes SABR, jinak po blocích z podepsané URL. `null` = nejde. */
+async function OpenFormat(src: FormatSource, target: YouTubeFormat, wantsAudio: boolean): Promise<ReadableStream<Uint8Array> | null> {
+    // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
+    if (!target.url) {
+        if (!src.sabr) {
+            console.error("YouTube: formát nemá URL a SABR chybí");
+            return null;
+        }
+        return SabrTrackStream(src.sabr, src.video, src.audio, target, wantsAudio, src.videoId).catch((err: any) => {
+            console.error("YouTube: SABR stream selhal:", err?.message ?? err);
+            return null;
+        });
+    }
+
+    /** Podepsaná URL se po pár blocích vyčerpá - zkusíme si vyžádat novou. */
+    const Refresh = async (): Promise<string | null> => {
+        const fresh = await GetVideoInfo(src.videoId, src.withCookies, src.isMusic);
+        if (IsYouTubeError(fresh)) return null;
+        const pool = wantsAudio ? fresh.audio : fresh.video;
+        // itag = přesně tenhle formát (výška+kodek nestačí: dvě AAC stopy mají obě výšku null)
+        return pool.find(f => f.itag === target.itag)?.url ?? null;
+    };
+
+    const url = await ResolveUrl(target, Refresh);
+    return url ? ChunkedStream(url, target.size, Refresh) : null;
 }
 
 export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, reply: FastifyReply): Promise<FastifyReply> {
@@ -167,7 +208,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     const wantsAudio = params.mode === "audio";
 
     // zvuk: konkrétní kvalita (`audio-<itag>`), jinak výchozí - AAC s nejvyšším bitrate
-    const target = wantsAudio
+    let target = wantsAudio
         ? (params.quality.startsWith(AUDIO_ID) ? audios.find(f => `${AUDIO_ID}${f.itag}` === params.quality) : audios[0])
         : (params.quality === "auto"
             ? videos[0]
@@ -175,44 +216,35 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
 
     if (!target) return reply.code(400).send({ err: "err.youtube_invalid_quality" });
 
+    const isMusic = session.content === "YouTubeMusic";
+    let body = await OpenFormat({ videoId: session.videoId, withCookies: session.withCookies === true, isMusic, sabr: session.sabr ?? null, video: videos, audio: audios }, target, wantsAudio);
+
+    /**
+     * Záloha pro účet s cookies: URL z WEB/YTMUSIC googlevideo u běžných videí
+     * (reuploady na YouTube Music) odmítá 403, kdežto oficiální skladby projdou
+     * (2026-10-06). Stejná stopa se pak vezme jako u obyčejného YouTube - přes TV.
+     * Premium stopu (774) TV nemá → nejbližší se stejným kodekem.
+     */
+    if (!body && session.withCookies === true) {
+        console.error("YouTube: stopa z účtu s cookies neprošla, zkouším TV");
+        const tv = await GetVideoInfo(session.videoId, false, false);
+        if (!IsYouTubeError(tv)) {
+            const pool = wantsAudio ? tv.audio : tv.video;
+            const same = pool.find(f => f.itag === target!.itag) ?? pool.find(f => f.codec === target!.codec) ?? pool[0];
+            if (same) {
+                target = same;
+                body = await OpenFormat({ videoId: session.videoId, withCookies: false, isMusic, sabr: tv.sabr, video: tv.video, audio: tv.audio }, same, wantsAudio);
+            }
+        }
+    }
+
+    if (!body) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
+
     const extension = target.mimeType.includes("webm") ? "webm" : wantsAudio ? "m4a" : "mp4";
     const name = `${session.title ?? "youtube"}${wantsAudio ? "" : `-${params.quality}`}.${extension}`;
-
-    /** Podepsaná URL se po pár blocích vyčerpá - zkusíme si vyžádat novou. */
-    const Refresh = async (): Promise<string | null> => {
-        const fresh = await GetVideoInfo(session.videoId, session.withCookies === true, session.content === "YouTubeMusic");
-        if (IsYouTubeError(fresh)) return null;
-        const pool = wantsAudio ? fresh.audio : fresh.video;
-        // itag = přesně tenhle formát (výška+kodek nestačí: dvě AAC stopy mají obě výšku null)
-        return pool.find(f => f.itag === target.itag)?.url ?? null;
-    };
-
     const mimeType = target.mimeType.split(";")[0] ?? "application/octet-stream";
-
-    // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
-    if (!target.url) {
-        if (!session.sabr) {
-            console.error("YouTube: formát nemá URL a SABR chybí");
-            return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
-        }
-        const body = await SabrTrackStream(session.sabr, videos, audios, target, wantsAudio, session.videoId).catch((err: any) => {
-            console.error("YouTube: SABR stream selhal:", err?.message ?? err);
-            return null;
-        });
-        if (!body) return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
-        // Content-Length se u SABR neposílá - skládá se ze segmentů a `content_length`
-        // z player response nemusí sedět na bajt; useknutá odpověď by byla horší.
-        reply.headers(StreamHeaders(mimeType, name));
-        return reply.send(body);
-    }
-
-    const url = await ResolveUrl(target, Refresh);
-    if (!url) {
-        // jen kód, ne URL (podepsaná, s IP) - typicky 403 z googlevideo
-        console.error(`YouTube: URL formátu ${target.itag} neprošla ani po obnovení`);
-        return reply.code(UPSTREAM_FAILED).send({ err: "err.youtube_stream_unavailable" });
-    }
-
-    reply.headers(StreamHeaders(mimeType, name, target.size));
-    return reply.send(ChunkedStream(url, target.size, Refresh));
+    // Content-Length jen u URL - SABR se skládá ze segmentů a `content_length`
+    // z player response nemusí sedět na bajt; useknutá odpověď by byla horší.
+    reply.headers(StreamHeaders(mimeType, name, target.url ? target.size : undefined));
+    return reply.send(body);
 }
