@@ -353,8 +353,15 @@ export async function SabrFrom(info: any, yt: Innertube, client: Types.InnerTube
     const meta = clients[client];
     if (!meta) return null;
 
+    // stejně jako u formátů: výpadek dešifrování (potoken) = bez SABR, ne pád celé extrakce
+    const deciphered = await Promise.resolve(yt.session.player?.decipher(url)).catch((err: any) => {
+        console.error("YouTube: dešifrování SABR adresy selhalo:", err?.message ?? err);
+        return null;
+    });
+    if (deciphered === null) return null;
+
     return {
-        url: (await yt.session.player?.decipher(url)) ?? url,
+        url: deciphered ?? url,
         ustreamerConfig,
         clientInfo: { clientName: Number(ids[meta.NAME] ?? 0), clientVersion: meta.VERSION ?? "1.0" },
     };

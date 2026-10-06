@@ -8,6 +8,8 @@ services:
     ports:
       - "127.0.0.1:${AURA_PORT:-6106}:${AURA_PORT:-6106}"
     depends_on: [api]
+    # jen výchozí síť: web vidí api, ne potoken (/eval spouští libovolný JS) ani warp
+    networks: [default]
     restart: unless-stopped
   api:
     build: ./api
@@ -26,6 +28,7 @@ services:
     volumes:
       - aura-data:/data
     depends_on: [potoken, warp]
+    networks: [default, youtube]
     restart: unless-stopped
 
   # PO token (BotGuard přes bgutils-js) - izolovaně od API: spouští JS od Googlu,
@@ -36,6 +39,7 @@ services:
     environment:
       YOUTUBE_PROXY: http://warp:1080
     depends_on: [warp]
+    networks: [youtube]
     restart: unless-stopped
 
   # Cloudflare WARP jako HTTP/SOCKS5 proxy na :1080 - jen pro tenhle projekt.
@@ -58,7 +62,12 @@ services:
     volumes:
       # registrace WARP klienta - bez volume by se registroval při každém startu
       - warp-data:/var/lib/cloudflare-warp
+    networks: [youtube]
     restart: unless-stopped
+
+# `youtube` = api + potoken + warp. Web (jediný s portem ven) v ní není.
+networks:
+  youtube:
 
 volumes:
   warp-data:
