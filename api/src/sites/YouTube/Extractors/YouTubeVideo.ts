@@ -41,6 +41,39 @@ function QualityId(f: YouTubeFormat): string {
     return `${Side(f)}p${f.premium ? "-premium" : ""}-${f.codec}`;
 }
 
+/**
+ * Úroveň zvuku podle YouTube Music (nastavení Low/Normal/High). itag 774 je
+ * Opus ~256 kbps jen pro Premium - nad „High" (141 = AAC ~256 kbps, taky Premium).
+ */
+function AudioLevel(f: YouTubeFormat): string {
+    if (f.itag === 774) return "Very High";
+    if (f.audioQuality === "AUDIO_QUALITY_HIGH") return "High";
+    if (f.audioQuality === "AUDIO_QUALITY_MEDIUM") return "Normal";
+    if (f.audioQuality === "AUDIO_QUALITY_LOW") return "Low";
+    return "Audio";
+}
+
+const AUDIO_ID = "audio-";
+
+/**
+ * Kvality zvuku na výběr: z každé úrovně a kodeku ta s nejvyšším bitrate
+ * (YouTube dává dvě Low v Opusu), od nejlepší. Id = `audio-<itag>`.
+ */
+function AudioQualities(audio: YouTubeFormat[]) {
+    const best = new Map<string, YouTubeFormat>();
+    for (const f of [...audio].sort((a, b) => b.bitrate - a.bitrate)) {
+        const key = `${AudioLevel(f)}-${f.codec}`;
+        if (!best.has(key)) best.set(key, f);
+    }
+    return [...best.values()].map(f => ({
+        id: `${AUDIO_ID}${f.itag}`,
+        label: `${AudioLevel(f)} · ~${Math.round(f.bitrate / 1000)} kbps · ${f.codec === "mp4a" ? "aac" : f.codec}`,
+        bandwidth: f.bitrate,
+        codecs: f.codec,
+        mimeType: f.mimeType.split(";")[0] ?? "",
+    }));
+}
+
 async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic", withCookies: boolean): Promise<ExtractorResult> {
     const videoId = ExtractVideoId(url);
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
@@ -58,7 +91,9 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
     const title = details.title ?? videoId;
     const duration = details.duration ?? null;
 
-    if (hlsManifestUrl) {
+    // Hudba jde přes adaptivní formáty i tam, kde je HLS - to nese jen ~128 kbps AAC
+    // a nedá se v něm vybírat kvalita zvuku.
+    if (hlsManifestUrl && !(content === "YouTubeMusic" && audio.length > 0)) {
         const loaded = await LoadHlsStream(hlsManifestUrl, 0);
         if (loaded) {
             const key = SeshManager.create({ content, title, streams: [loaded.session] });
@@ -81,6 +116,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
                 index: 0,
                 duration,
                 hasAudioOnly: audio.length > 0,
+                audioQualities: AudioQualities(audio),
                 qualities: video.map(f => ({
                     id: QualityId(f),
                     label: `${Side(f)}p${f.premium ? " Premium" : ""} · ${f.codec}`,
@@ -130,8 +166,9 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     const audios: YouTubeFormat[] = session.audio ?? [];
     const wantsAudio = params.mode === "audio";
 
+    // zvuk: konkrétní kvalita (`audio-<itag>`), jinak výchozí - AAC s nejvyšším bitrate
     const target = wantsAudio
-        ? audios[0]
+        ? (params.quality.startsWith(AUDIO_ID) ? audios.find(f => `${AUDIO_ID}${f.itag}` === params.quality) : audios[0])
         : (params.quality === "auto"
             ? videos[0]
             : videos.find(f => QualityId(f) === params.quality));
@@ -146,7 +183,8 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
         const fresh = await GetVideoInfo(session.videoId, session.withCookies === true);
         if (IsYouTubeError(fresh)) return null;
         const pool = wantsAudio ? fresh.audio : fresh.video;
-        return pool.find(f => f.height === target.height && f.codec === target.codec && f.premium === target.premium)?.url ?? null;
+        // itag = přesně tenhle formát (výška+kodek nestačí: dvě AAC stopy mají obě výšku null)
+        return pool.find(f => f.itag === target.itag)?.url ?? null;
     };
 
     const mimeType = target.mimeType.split(";")[0] ?? "application/octet-stream";

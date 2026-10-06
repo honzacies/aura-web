@@ -25,12 +25,23 @@ export interface HlsQuality {
     codecs: string | null;
 }
 
+/** Kvalita zvuku (YouTube): `id` = `audio-<itag>`, label „Very High · ~256 kbps · opus". */
+export interface AudioQuality {
+    id: string;
+    label: string;
+    bandwidth: number;
+    codecs: string;
+    mimeType: string;
+}
+
 export interface HlsStream {
     /** Klient ho posílá do /stream jako `index`. */
     index: number;
     duration: number | null;
     qualities: HlsQuality[];
     hasAudioOnly: boolean;
+    /** Jen YouTube: zvuk na výběr, od nejlepšího. Bez něj jen „Audio only". */
+    audioQualities?: AudioQuality[];
 }
 
 /**
@@ -306,7 +317,8 @@ export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, 
     // typickou hodnotou a zbytek připadne obrazu.
     const duration = stream?.duration;
     const variant = stream?.qualities.find(q => q.id === quality);
-    const audioEstimate = EstimateBytes(AUDIO_BITRATE_ESTIMATE, duration);
+    const audioVariant = isAudio ? stream?.audioQualities?.find(q => q.id === quality) : undefined;
+    const audioEstimate = EstimateBytes(audioVariant?.bandwidth ?? AUDIO_BITRATE_ESTIMATE, duration);
     const totalEstimate = EstimateBytes(variant?.bandwidth, duration);
     const videoEstimate = totalEstimate !== null && audioEstimate !== null ? Math.max(totalEstimate - audioEstimate, 0) : totalEstimate;
 
@@ -314,7 +326,7 @@ export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, 
         ? [{ kind: "audio" as const, estimate: audioEstimate }]
         : [{ kind: "video" as const, estimate: videoEstimate }, { kind: "audio" as const, estimate: audioEstimate }];
 
-    void RunQueued(isAudio ? `${name} (audio)` : `${name} · ${variant?.label ?? quality}`, source, tracks, async ({ report, progress, signal }) => {
+    void RunQueued(isAudio ? `${name} · ${audioVariant?.label ?? "audio"}` : `${name} · ${variant?.label ?? quality}`, source, tracks, async ({ report, progress, signal }) => {
         report({ phase: "downloading" });
 
         if (isAudio) {
@@ -351,14 +363,28 @@ export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, 
     });
 }
 
-/** Tlačítko „download" s výběrem kvality; po výběru se popover zavře a průběh ukáže fronta. */
-export function DownloadMenu({ stream, onDownload }: { stream: HlsStream; onDownload: (quality: string, isAudio: boolean) => void }) {
+/**
+ * Tlačítko „download" s výběrem kvality; po výběru se popover zavře a průběh ukáže fronta.
+ * `audioFirst` (YouTube Music): nahoře zvuk, video až pod ním - u hudby jde hlavně o zvuk.
+ */
+export function DownloadMenu({ stream, onDownload, audioFirst = false }: { stream: HlsStream; onDownload: (quality: string, isAudio: boolean) => void; audioFirst?: boolean }) {
     const [isOpen, setIsOpen] = useState(false);
 
     function Pick(quality: string, isAudio: boolean) {
         setIsOpen(false);
         onDownload(quality, isAudio);
     }
+
+    const option = (key: string, label: string, onClick: () => void) => (
+        <button type="button" key={key} onClick={onClick} className="block w-full cursor-pointer rounded-2xl p-2 text-left hover:bg-accent/20">
+            <p>{label}</p>
+        </button>
+    );
+    const audio = stream.audioQualities?.length
+        ? stream.audioQualities.map(q => option(q.id, q.label, () => Pick(q.id, true)))
+        : stream.hasAudioOnly ? [option("audio", "Audio only (m4a)", () => Pick("auto", true))] : [];
+    const video = stream.qualities.map(q => option(q.id, q.label, () => Pick(q.id, false)));
+    const heading = (text: string) => <h2 className="mt-2 px-2 text-[10px] text-muted">{text}</h2>;
 
     return (
         <Popover isOpen={isOpen} onOpenChange={setIsOpen}>
@@ -371,15 +397,16 @@ export function DownloadMenu({ stream, onDownload }: { stream: HlsStream; onDown
             <Popover.Content placement="top">
                 <Popover.Dialog className="max-h-[60dvh] overflow-y-auto">
                     <h1 className="text-[10px]">SELECT A QUALITY TO DOWNLOAD</h1>
-                    {stream.qualities.map(q => (
-                        <button type="button" key={q.id} onClick={() => Pick(q.id, false)} className="block w-full cursor-pointer rounded-2xl p-2 text-left hover:bg-accent/20">
-                            <p>{q.label}</p>
-                        </button>
-                    ))}
-                    {stream.hasAudioOnly && (
-                        <button type="button" onClick={() => Pick("auto", true)} className="block w-full cursor-pointer rounded-2xl p-2 text-left hover:bg-accent/20">
-                            <p>Audio only (m4a)</p>
-                        </button>
+                    {audioFirst ? (
+                        <>
+                            {audio.length > 0 && heading("AUDIO (m4a)")}{audio}
+                            {video.length > 0 && heading("MUSIC VIDEO")}{video}
+                        </>
+                    ) : (
+                        <>
+                            {video}
+                            {stream.audioQualities?.length ? heading("AUDIO ONLY (m4a)") : null}{audio}
+                        </>
                     )}
                 </Popover.Dialog>
             </Popover.Content>

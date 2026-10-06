@@ -272,6 +272,8 @@ export interface YouTubeFormat {
     bitrate: number;
     /** „1080p Premium" - vyšší bitrate pro účty s Premium (WEB s cookies). */
     premium: boolean;
+    /** Jen zvuk: `AUDIO_QUALITY_HIGH` / `_MEDIUM` / `_LOW` - úrovně High/Normal/Low z YouTube Music. */
+    audioQuality: string | null;
 }
 
 /** Co SABR potřebuje navíc k formátům; platí pro celou player response. */
@@ -335,6 +337,7 @@ async function ToFormat(raw: any, yt: Innertube, allowSabr: boolean): Promise<Yo
         height: raw.height ?? null,
         bitrate: raw.bitrate ?? 0,
         premium: /premium/i.test(String(raw.quality_label ?? "")),
+        audioQuality: raw.audio_quality ?? null,
     };
 }
 

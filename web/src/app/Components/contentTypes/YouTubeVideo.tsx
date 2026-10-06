@@ -6,6 +6,7 @@ import { Ambient, useAmbientMode } from "../Ambient";
 import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
 import { FormatTime } from "../MediaControls";
 import { useCoverGradient } from "../useCoverGradient";
+import { YouTubeMusicPlayer } from "./YouTubeMusicPlayer";
 
 /**
  * `basic_info` tak, jak ho vrací YouTube (youtubei.js) - API ho neupravuje.
@@ -58,8 +59,9 @@ function Linkify({ text }: { text: string }) {
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 /**
- * Karta YouTube videa i skladby z YouTube Music (`isMusic`) - stream je stejný,
- * hudba má jen jiný popisek, interpreta bez „- Topic" a odkaz na music.youtube.com.
+ * Karta YouTube videa i skladby z YouTube Music (`isMusic`). U hudby místo videa
+ * obal a zvukový přehrávač s volbou kvality zvuku (YouTubeMusicPlayer), v menu
+ * stažení zvuk nahoře; music video jde stáhnout pořád, jen je až pod zvukem.
  */
 export default function YouTubeVideo({ json, sig, isMusic = false }: { json: YouTubeResponse; sig: string; isMusic?: boolean }) {
     const { video, page, stream } = json;
@@ -109,12 +111,16 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
                         <p className="text-white">{isMusic ? "youtube music" : "youtube"}</p>
                     </div>
 
-                    <div className="relative mx-auto" style={{ aspectRatio: ratio, width: `min(100%, calc(70vh * ${ratio}))` }}>
-                        <Ambient image={thumbnail} />
-                        <div className="h-full w-full rounded-xl overflow-hidden">
-                            <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={title} />
+                    {isMusic && stream.audioQualities?.length ? (
+                        <YouTubeMusicPlayer sig={sig} stream={stream} cover={thumbnail} title={title} />
+                    ) : (
+                        <div className="relative mx-auto" style={{ aspectRatio: ratio, width: `min(100%, calc(70vh * ${ratio}))` }}>
+                            <Ambient image={thumbnail} />
+                            <div className="h-full w-full rounded-xl overflow-hidden">
+                                <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={title} />
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     <div>
                         <h1 className="font-bold text-[20px] leading-6 text-white">{title}</h1>
@@ -152,7 +158,7 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
                                 </div>
                             </div>
 
-                            {stream.qualities.length > 0 && <DownloadMenu stream={stream} onDownload={Download} />}
+                            {(stream.qualities.length > 0 || Boolean(stream.audioQualities?.length)) && <DownloadMenu stream={stream} onDownload={Download} audioFirst={isMusic} />}
                         </div>
                     </div>
                 </div>
