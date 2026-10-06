@@ -3,7 +3,7 @@ import { SeshManager } from "../index.js";
 import { SoundCloudTrackPipe } from "./sites/SoundCloud/Extractors/SoundCloudTrack.js";
 import { HeroHeroPostPipe } from "./sites/HeroHero/Extractors/HeroHeroPost.js";
 import { YouTubeVideoPipe } from "./sites/YouTube/Extractors/YouTubeVideo.js";
-import { RejectIfUnauthorized } from "./utils/AccessKey.js";
+import { HasAccessKey, RejectIfUnauthorized } from "./utils/AccessKey.js";
 import { AcquireStreamSlot } from "./utils/RateLimit.js";
 
 /** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
@@ -26,7 +26,7 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
     const rejected = RejectIfUnauthorized(Sesh.content, request, reply)
     if (rejected) return rejected
 
-    if (!AcquireStreamSlot(request, reply)) {
+    if (!AcquireStreamSlot(request, reply, HasAccessKey(request))) {
         return reply.code(429).header('Retry-After', '5').send({ err: 'error.rate_limited', msg: "Too many parallel streams." })
     }
 

@@ -15,6 +15,7 @@ const ERROR_TEXT: Record<string, string> = {
     "error.invalid_access_key": "HeroHero needs a valid access key - set it in settings.",
     "error.access_key_not_configured": "The server has no access key configured for HeroHero.",
     "error.rate_limited": "Too many requests - try again in a minute.",
+    "error.server_busy": "aura is busy right now - try again in a minute (an access key skips the queue).",
     "err.herohero_post_not_found": "This HeroHero post doesn't exist.",
     "err.soundcloud_invalid_content_url": "This SoundCloud link doesn't exist or is private.",
     "err.soundcloud_broken_instance": "Couldn't get a SoundCloud client_id - SoundCloud is down or changed its site.",

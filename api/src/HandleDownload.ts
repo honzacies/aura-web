@@ -3,6 +3,7 @@ import { ValidateURL } from "./utils/ValidateURL.js";
 import { FetchMetadataBasedOffContentType } from "./utils/FetchMetadataBasedOffContentType.js";
 import { HasAccessKey, RejectIfUnauthorized } from "./utils/AccessKey.js";
 import { UPSTREAM_FAILED } from "./utils/Upstream.js";
+import { TakeGlobalDownload } from "./utils/RateLimit.js";
 import { ResolveSoundCloudShortlink } from "./sites/SoundCloud/SoundCloudClient.js";
 
 /** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
@@ -37,7 +38,13 @@ export default async function HandleDownload(request: FastifyRequest, reply: Fas
     const rejected = RejectIfUnauthorized(contentType, request, reply)
     if (rejected) return rejected
 
-    const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url, HasAccessKey(request))
+    const isMember = HasAccessKey(request)
+    // Až po bráně a validaci - neplatné požadavky globální strop nespotřebují
+    if (!isMember && !TakeGlobalDownload()) {
+        return reply.code(503).header('Retry-After', '60').send({ err: 'error.server_busy', msg: "Server is busy, try again in a minute." })
+    }
+
+    const { res, key, err } = await FetchMetadataBasedOffContentType(contentType, url, isMember)
 
     if (err || !res || !key) {
         // kód chyby ano (bez něj se selhání na serveru nedá dohledat), odkaz ne
