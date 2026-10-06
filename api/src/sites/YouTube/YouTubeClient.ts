@@ -452,10 +452,12 @@ function GetAnonymousInnertube(): Promise<Innertube> {
 /**
  * `withCookies` = požadavek s platným invite kódem: klient WEB s cookies
  * účtu (YouTubeCookies.ts). Bez nich, nebo když cookies nejsou nahrané, TV.
+ * `isMusic` + cookies = hudební klient YTMUSIC (WEB_REMIX) - jen ten vydá
+ * Premium zvuk (itag 774 Opus ~256 kbps, 141 AAC ~256 kbps).
  */
-export async function GetVideoInfo(videoId: string, withCookies = false): Promise<YouTubeVideoInfo | YouTubeError> {
+export async function GetVideoInfo(videoId: string, withCookies = false, isMusic = false): Promise<YouTubeVideoInfo | YouTubeError> {
     const useCookies = withCookies && HasYouTubeCookies();
-    const client: Types.InnerTubeClient = useCookies ? "WEB" : VideoClient();
+    const client: Types.InnerTubeClient = useCookies ? (isMusic ? "YTMUSIC" : "WEB") : VideoClient();
     let info;
     let yt: Innertube;
     try {

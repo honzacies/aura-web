@@ -79,7 +79,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
 
     const [info, music, page] = await Promise.all([
-        GetVideoInfo(videoId, withCookies),
+        GetVideoInfo(videoId, withCookies, content === "YouTubeMusic"),
         content === "YouTubeMusic" ? GetMusicDetails(videoId) : {},
         GetWatchPage(videoId),
     ]);
@@ -180,7 +180,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
 
     /** Podepsaná URL se po pár blocích vyčerpá - zkusíme si vyžádat novou. */
     const Refresh = async (): Promise<string | null> => {
-        const fresh = await GetVideoInfo(session.videoId, session.withCookies === true);
+        const fresh = await GetVideoInfo(session.videoId, session.withCookies === true, session.content === "YouTubeMusic");
         if (IsYouTubeError(fresh)) return null;
         const pool = wantsAudio ? fresh.audio : fresh.video;
         // itag = přesně tenhle formát (výška+kodek nestačí: dvě AAC stopy mají obě výšku null)
