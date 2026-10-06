@@ -4,7 +4,7 @@ import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadat
 import { ChunkedStream } from "../../../utils/ChunkedStream.js";
 import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
-import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
+import { Dimensions, type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
 import { ExtractVideoId, GetMusicDetails, GetVideoInfo, GetWatchPage, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
 import { SabrTrackStream } from "../SabrStream.js";
 
@@ -33,7 +33,7 @@ export function YouTubeMusicExtractor(url: string, withCookies: boolean): Promis
 /** `withCookies` = platný invite kód -> klient WEB s cookies účtu, jinak TV. */
 /** Kvalita podle kratší strany, jako u HLS: svislé 1440×2358 (shorts) je 1440p. */
 function Side(f: YouTubeFormat): number | null {
-    return f.width && f.height ? Math.min(f.width, f.height) : f.height;
+    return Dimensions(f.width, f.height).side;
 }
 
 /** Klient posílá `id` zpátky do /stream jako `quality`. */
@@ -85,7 +85,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
                     id: QualityId(f),
                     label: `${Side(f)}p${f.premium ? " Premium" : ""} · ${f.codec}`,
                     height: Side(f),
-                    aspect: f.width && f.height ? f.width / f.height : null,
+                    aspect: Dimensions(f.width, f.height).aspect,
                     bandwidth: f.bitrate,
                     codecs: f.codec,
                 })),

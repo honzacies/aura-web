@@ -7,6 +7,16 @@ import { FetchPlaylist, HLSAudioRendition, HLSVariant, ParseMasterPlaylist, Pipe
  * vidět frontend a výběr správné stopy při /stream.
  */
 
+/**
+ * Kvalita podle kratší strany (svislé 1080×1920 = 1080p, ne 1920p) a poměr
+ * stran pro tvar přehrávače. Sdílí HLS i adaptivní formáty YouTube.
+ */
+export function Dimensions(width: number | null | undefined, height: number | null | undefined) {
+    return width && height
+        ? { side: Math.min(width, height), aspect: width / height }
+        : { side: height ?? null, aspect: null };
+}
+
 /** Co o kvalitě smí vědět frontend. Žádné URL. */
 export interface PublicQuality {
     /** Tohle klient posílá zpátky do /stream jako `quality`. */
@@ -60,8 +70,7 @@ function BuildQualities(variants: HLSVariant[]): SessionQuality[] {
 
     variants.forEach((variant, i) => {
         const family = CodecFamily(variant.codecs);
-        // Kvalita podle kratší strany: svislé 1080×1920 (shorts) je 1080p, ne 1920p
-        const side = variant.width && variant.height ? Math.min(variant.width, variant.height) : variant.height;
+        const { side, aspect } = Dimensions(variant.width, variant.height);
         const base = side ? `${side}p` : `v${i}`;
         const id = isMixed && family ? `${base}-${family}` : base;
         if (seen.has(id)) return;
@@ -73,7 +82,7 @@ function BuildQualities(variants: HLSVariant[]): SessionQuality[] {
                 ? (isMixed && family ? `${side}p · ${family}` : `${side}p`)
                 : `Stream ${i + 1}`,
             height: side,
-            aspect: variant.width && variant.height ? variant.width / variant.height : null,
+            aspect,
             bandwidth: variant.bandwidth,
             codecs: variant.codecs,
             uri: variant.uri,

@@ -1,4 +1,4 @@
-import { Upstream } from "../../utils/Upstream.js";
+import { Href, Upstream } from "../../utils/Upstream.js";
 
 /**
  * Cookie jar účtu YouTube pro klienta WEB - dostanou ho jen požadavky
@@ -52,8 +52,7 @@ function AbsorbSetCookies(response: Response): void {
  * založení session, tady ho na youtube.com vyměníme za aktuální z jaru.
  */
 export async function CookieFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (IsYouTubeHost(url)) {
+    if (IsYouTubeHost(Href(input))) {
         const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
         if (headers.has("cookie")) headers.set("cookie", CookieHeader());
         init = { ...init, headers };

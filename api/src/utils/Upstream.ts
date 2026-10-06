@@ -19,9 +19,14 @@ export const UPSTREAM_FAILED = 424;
 const YOUTUBE_PROXY = process.env["YOUTUBE_PROXY"];
 const PROXIED_HOST = /(^|\.)(youtube\.com|youtu\.be|googlevideo\.com|ytimg\.com|googleapis\.com|google\.com)$/i;
 
+/** Adresa z čehokoliv, co bere `fetch`. */
+export function Href(url: string | URL | Request): string {
+    return typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+}
+
 function ProxyFor(url: string | URL | Request): string | undefined {
     if (!YOUTUBE_PROXY) return undefined;
-    const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    const href = Href(url);
     return URL.canParse(href) && PROXIED_HOST.test(new URL(href).hostname) ? YOUTUBE_PROXY : undefined;
 }
 
