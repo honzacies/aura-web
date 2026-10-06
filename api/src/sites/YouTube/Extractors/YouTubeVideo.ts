@@ -5,7 +5,7 @@ import { ChunkedStream } from "../../../utils/ChunkedStream.js";
 import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
 import { type HlsPipeParams, LoadHlsStream, PipeSessionStream } from "../../../utils/HLSStreams.js";
-import { ExtractVideoId, GetMusicDetails, GetVideoInfo, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
+import { ExtractVideoId, GetMusicDetails, GetVideoInfo, GetWatchPage, IsYouTubeError, type YouTubeFormat } from "../YouTubeClient.js";
 import { SabrTrackStream } from "../SabrStream.js";
 
 /**
@@ -35,9 +35,10 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
     const videoId = ExtractVideoId(url);
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
 
-    const [info, music] = await Promise.all([
+    const [info, music, page] = await Promise.all([
         GetVideoInfo(videoId, withCookies),
         content === "YouTubeMusic" ? GetMusicDetails(videoId) : {},
+        GetWatchPage(videoId),
     ]);
     if (IsYouTubeError(info)) return ExtractFailed(`err.${info}`);
 
@@ -52,7 +53,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
         if (loaded) {
             const key = SeshManager.create({ content, title, streams: [loaded.session] });
             return {
-                res: { video: details, stream: { index: 0, duration, ...loaded.public } },
+                res: { video: details, page, stream: { index: 0, duration, ...loaded.public } },
                 key,
             };
         }
@@ -65,6 +66,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
     return {
         res: {
             video: details,
+            page,
             stream: {
                 index: 0,
                 duration,

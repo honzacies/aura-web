@@ -1,4 +1,4 @@
-import { Constants, Innertube, Platform, type Types } from "youtubei.js";
+import { Constants, Innertube, Log, Platform, type Types, YTNodes } from "youtubei.js";
 import { Upstream } from "../../utils/Upstream.js";
 import { GetVideoPoToken, GetYouTubeSession } from "./YouTubeSession.js";
 import { AttachAuth, SignOut, StartSignIn } from "./YouTubeAuth.js";
@@ -52,6 +52,10 @@ Platform.shim.eval = async (data: Types.BuildScriptResult) => {
     if (!res.ok) throw new Error(`potoken /eval vrátil ${res.status}`);
     return await res.json() as Record<string, unknown>;
 };
+
+// youtubei.js varuje u každého prvku stránky, který ještě nezná (YouTube je mění
+// průběžně) a vypíše k tomu celou vygenerovanou třídu - v logu jen šum.
+Log.setLevel(Log.Level.ERROR);
 
 /** Klienti, pro které platí přihlášení přes TV kód. */
 const TV_CLIENTS = new Set<string>(["TV", "TV_SIMPLY", "TV_EMBEDDED"]);
@@ -374,6 +378,49 @@ async function MetadataFallback(yt: Innertube, videoId: string, client: Types.In
 export async function GetMusicDetails(videoId: string): Promise<Partial<YouTubeBasicInfo>> {
     const yt = await GetAnonymousInnertube().catch(() => null);
     return yt ? MetadataFallback(yt, videoId, "YTMUSIC") : {};
+}
+
+/**
+ * Co ukazuje stránka videa na YouTube a v `basic_info` (player) není: avatar
+ * a odběratelé kanálu, ověřený odznak, datum vydání, lajky. Bere se z `/next`
+ * (stejný požadavek, jaký dělá youtube.com pro stránku videa) přes anonymní
+ * session - je to jen popis, ne streamy. Nepovede se = karta bez těchhle údajů.
+ */
+export interface YouTubeWatchPage {
+    /** Název, jak ho stránka ukazuje právě teď (může se lišit od playeru kvůli A/B testu názvů). */
+    title: string | null;
+    published: string | null;
+    relativeDate: string | null;
+    likeCount: string | null;
+    channel: { name: string | null; avatar: string | null; subscribers: string | null; verified: boolean };
+}
+
+export async function GetWatchPage(videoId: string): Promise<YouTubeWatchPage | null> {
+    try {
+        const yt = await GetAnonymousInnertube();
+        const next = await yt.actions.execute("/next", { videoId, client: "WEB", parse: true });
+        const results = next.contents?.item().as(YTNodes.TwoColumnWatchNextResults).results;
+        const primary = results?.firstOfType(YTNodes.VideoPrimaryInfo);
+        const owner = results?.firstOfType(YTNodes.VideoSecondaryInfo)?.owner;
+        const like = primary?.menu?.top_level_buttons.firstOfType(YTNodes.SegmentedLikeDislikeButtonView);
+        const avatar = [...(owner?.author.thumbnails ?? [])].sort((a, b) => b.width - a.width)[0]?.url ?? null;
+        const text = (t: { toString(): string } | undefined) => t?.toString().trim() || null;
+        return {
+            title: text(primary?.title),
+            published: text(primary?.published),
+            relativeDate: text(primary?.relative_date),
+            likeCount: like?.short_like_count ?? null,
+            channel: {
+                name: owner?.author.name ?? null,
+                avatar,
+                subscribers: text(owner?.subscriber_count),
+                verified: Boolean(owner?.author.is_verified || owner?.author.is_verified_artist),
+            },
+        };
+    } catch (err: any) {
+        console.error("YouTube: /next selhal:", err?.message ?? err);
+        return null;
+    }
 }
 
 /**

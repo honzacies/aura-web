@@ -1,6 +1,7 @@
 "use client";
 
 import { Avatar } from "@heroui/react";
+import { Fragment, useState } from "react";
 import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
 import { FormatTime } from "../MediaControls";
 import { useCoverGradient } from "../useCoverGradient";
@@ -26,9 +27,30 @@ function BestThumbnail(video: YouTubeVideoData): string {
     return best?.url ?? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`;
 }
 
+/** Ze stránky videa (`/next`) - co YouTube ukazuje a player nevrací. `null` = nepovedlo se. */
+export interface YouTubeWatchPage {
+    title: string | null;
+    published: string | null;
+    relativeDate: string | null;
+    likeCount: string | null;
+    channel: { name: string | null; avatar: string | null; subscribers: string | null; verified: boolean };
+}
+
 export interface YouTubeResponse {
     video: YouTubeVideoData;
+    page?: YouTubeWatchPage | null;
     stream: HlsStream;
+}
+
+/** Odkazy v popisu klikatelné jako na YouTube; jen http(s), nic jiného se z textu nedělá. */
+function Linkify({ text }: { text: string }) {
+    // biome-ignore-start lint/suspicious/noArrayIndexKey: kusy jednoho textu, pořadí se nemění
+    return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+        i % 2 === 1
+            ? <a key={i} href={part} target="_blank" rel="noreferrer noopener" className="underline break-all">{part}</a>
+            : <Fragment key={i}>{part}</Fragment>,
+    );
+    // biome-ignore-end lint/suspicious/noArrayIndexKey: viz výš
 }
 
 /** 1818777098 -> „1.8B" */
@@ -39,16 +61,20 @@ const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximum
  * hudba má jen jiný popisek, interpreta bez „- Topic" a odkaz na music.youtube.com.
  */
 export default function YouTubeVideo({ json, sig, isMusic = false }: { json: YouTubeResponse; sig: string; isMusic?: boolean }) {
-    const { video, stream } = json;
+    const { video, page, stream } = json;
+    const [descriptionOpen, setDescriptionOpen] = useState(false);
     const thumbnail = BestThumbnail(video);
     const { imgRef, gradientCSS } = useCoverGradient(thumbnail);
-    const title = video.title?.trim() || video.id;
+    // stránka videa má přednost - YouTube A/B testuje názvy a player může vrátit jiný
+    const title = page?.title || video.title?.trim() || video.id;
     // kanály interpretů na YouTube Music se jmenují „Interpret - Topic"
-    const author = (video.author ?? "").replace(/\s*-\s*Topic$/, "").trim();
+    const author = (page?.channel.name ?? video.author ?? "").replace(/\s*-\s*Topic$/, "").trim();
     const link = isMusic ? `https://music.youtube.com/watch?v=${video.id}` : `https://youtu.be/${video.id}`;
 
     const meta = [
         typeof video.view_count === "number" ? `${compactNumber.format(video.view_count)} ${isMusic ? "plays" : "views"}` : null,
+        page?.relativeDate ?? null,
+        page?.likeCount ? `${page.likeCount} likes` : null,
         video.duration ? FormatTime(video.duration) : null,
     ].filter(Boolean).join(" · ");
 
@@ -83,25 +109,38 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
 
                     <div>
                         <h1 className="font-bold text-[20px] leading-6 text-white">{title}</h1>
-                        {meta && <p className="text-white text-xs pt-1 tabular-nums">{meta}</p>}
+                        {meta && <p className="text-white text-xs pt-1 tabular-nums" title={page?.published ?? undefined}>{meta}</p>}
 
                         {video.short_description && (
                             <div className="w-full mt-2 mb-4 text-white bg-black/20 rounded-2xl px-3 py-2">
-                                <p className="text-xs whitespace-pre-line line-clamp-4 break-words">{video.short_description}</p>
+                                <p className={`text-xs whitespace-pre-line break-words ${descriptionOpen ? "" : "line-clamp-4"}`}>
+                                    <Linkify text={video.short_description} />
+                                </p>
+                                <button type="button" onClick={() => setDescriptionOpen(open => !open)} className="mt-1 text-xs font-semibold hover:underline">
+                                    {descriptionOpen ? "less" : "more"}
+                                </button>
                             </div>
                         )}
 
                         <div className="flex flex-row items-center justify-between w-full mt-4 gap-2">
                             <div className="flex min-w-0 flex-row items-center gap-2">
-                                {/* Innertube (IOS, basic info) avatar kanálu nevrací - iniciála */}
                                 <Avatar size="lg">
+                                    {page?.channel.avatar && <Avatar.Image src={page.channel.avatar} />}
                                     <Avatar.Fallback>{author.slice(0, 1).toUpperCase()}</Avatar.Fallback>
                                 </Avatar>
-                                {video.channel_id ? (
-                                    <a href={isMusic ? `https://music.youtube.com/channel/${video.channel_id}` : `https://www.youtube.com/channel/${video.channel_id}`} target="_blank" rel="noreferrer" className="truncate text-[16px] text-white hover:underline">{author}</a>
-                                ) : (
-                                    <p className="truncate text-[16px] text-white">{author}</p>
-                                )}
+                                <div className="flex min-w-0 flex-col">
+                                    <div className="flex min-w-0 flex-row items-center gap-1">
+                                        {video.channel_id ? (
+                                            <a href={isMusic ? `https://music.youtube.com/channel/${video.channel_id}` : `https://www.youtube.com/channel/${video.channel_id}`} target="_blank" rel="noreferrer" className="truncate text-[16px] text-white hover:underline">{author}</a>
+                                        ) : (
+                                            <p className="truncate text-[16px] text-white">{author}</p>
+                                        )}
+                                        {page?.channel.verified && (
+                                            <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-white/80" role="img"><title>Verified</title><path d="M12 2.2 14.6 4l3.1-.2.9 3 2.6 1.8-1 3 1 2.9-2.6 1.8-.9 3-3.1-.1L12 21l-2.6-1.8-3.1.1-.9-3L2.8 14.5l1-2.9-1-3 2.6-1.8.9-3 3.1.2L12 2.2Zm-1.2 13.3 5.6-5.6-1.4-1.4-4.2 4.2-2-2-1.4 1.4 3.4 3.4Z" /></svg>
+                                        )}
+                                    </div>
+                                    {page?.channel.subscribers && <p className="truncate text-xs text-white/70">{page.channel.subscribers}</p>}
+                                </div>
                             </div>
 
                             {stream.qualities.length > 0 && <DownloadMenu stream={stream} onDownload={Download} />}
