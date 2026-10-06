@@ -149,6 +149,23 @@ async function RunFfmpeg(
 }
 
 /**
+ * Obal pro vložení do zvukového souboru. Jen JPEG/PNG - jiný formát (WebP)
+ * MP4 jako attached_pic neunese a přehrávače by obal neukázaly.
+ * Nepovede se = soubor bez obalu, stažení kvůli tomu nepadá.
+ */
+export async function FetchCover(url: string | null | undefined): Promise<TrackInput | undefined> {
+    if (!url) return undefined;
+    try {
+        const res = await fetch(url);
+        const type = res.headers.get("Content-Type") ?? "";
+        if (!res.ok || !/image\/(jpeg|png)/.test(type)) return undefined;
+        return { data: new Uint8Array(await res.arrayBuffer()), ext: type.includes("png") ? "png" : "jpg" };
+    } catch {
+        return undefined;
+    }
+}
+
+/**
  * Zvuková stopa + tagy (a volitelně obal) do M4A.
  * `-c:a copy` - zvuk se nepřekódovává, jen přebalí.
  */

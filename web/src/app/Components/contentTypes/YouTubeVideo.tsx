@@ -95,6 +95,7 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
             name: isMusic && author ? `${author} - ${title}` : title,
             tags: { title, artist: author, comment: link },
             source: "youtube",
+            cover: thumbnail,
         });
     }
 

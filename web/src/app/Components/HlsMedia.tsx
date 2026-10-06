@@ -9,7 +9,7 @@ import { Button, Popover, Spinner } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FetchStreamBytes } from "./api";
 import { EstimateBytes, RunQueued, type QueueItem } from "./DownloadQueue";
-import { type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
+import { FetchCover, type MediaTags, RemuxAudio, RemuxVideoWithAudio, SaveBlob } from "./Ffmpeg";
 import { MediaControls, PlayFlash } from "./MediaControls";
 import { MaterialIcon } from "./PlayerIcons";
 import type { PlayerQuality } from "./PlayerSettings";
@@ -303,6 +303,8 @@ interface QueueVideoDownloadOptions {
     name: string;
     tags: MediaTags;
     source: QueueItem["source"];
+    /** Obal do stahovaného zvuku (YouTube Music = čtvercový obal alba). */
+    cover?: string | undefined;
 }
 
 /**
@@ -310,7 +312,7 @@ interface QueueVideoDownloadOptions {
  * - ani jedno není samo o sobě použitelný soubor, spojí se až tady přes
  * ffmpeg.wasm, `-c copy`, takže se nic nepřekódovává.
  */
-export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, source }: QueueVideoDownloadOptions) {
+export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, source, cover }: QueueVideoDownloadOptions) {
     const index = stream?.index ?? 0;
 
     // BANDWIDTH varianty v masteru zahrnuje obraz i zvuk; zvuk se odhadne
@@ -330,11 +332,14 @@ export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, 
         report({ phase: "downloading" });
 
         if (isAudio) {
-            const audio = await FetchStreamBytes({ key: sig, mode: "audio", quality, index, signal }, bytes => progress("audio", bytes));
+            const [audio, coverImage] = await Promise.all([
+                FetchStreamBytes({ key: sig, mode: "audio", quality, index, signal }, bytes => progress("audio", bytes)),
+                FetchCover(cover),
+            ]);
             progress("audio", audio.data.length, true);
 
             report({ phase: "remuxing", ratio: 0 });
-            const blob = await RemuxAudio({ data: audio.data, ext: audio.ext }, { tags, onProgress: ratio => report({ ratio }) });
+            const blob = await RemuxAudio({ data: audio.data, ext: audio.ext }, { tags, cover: coverImage, onProgress: ratio => report({ ratio }) });
 
             report({ phase: "saving" });
             SaveBlob(blob, `${name}.m4a`);

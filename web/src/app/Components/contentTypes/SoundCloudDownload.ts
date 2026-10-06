@@ -1,5 +1,5 @@
 import { FetchStreamBytes, PostDownload } from "../api";
-import { RemuxAudio, SaveBlob, type TrackInput } from "../Ffmpeg";
+import { FetchCover, RemuxAudio, SaveBlob } from "../Ffmpeg";
 import { EstimateBytes, RunQueued } from "../DownloadQueue";
 import type { SoundCloudTrack, Transcoding } from "./SoundCloudTrack";
 
@@ -43,18 +43,6 @@ export function ArtworkUrl(track: Pick<SoundCloudTrack, "artwork_url">, size = "
 }
 
 /** Obal se přibalí do tagů; když ho CDN nepustí přes CORS, jde se bez něj. */
-async function FetchCover(artworkUrl: string): Promise<TrackInput | undefined> {
-    if (!artworkUrl) return undefined;
-    try {
-        const res = await fetch(artworkUrl);
-        if (!res.ok) return undefined;
-        const buffer = new Uint8Array(await res.arrayBuffer());
-        const ext = res.headers.get("Content-Type")?.includes("png") ? "png" : "jpg";
-        return { data: buffer, ext };
-    } catch {
-        return undefined;
-    }
-}
 
 /** Čerstvá skladba + sig z /download (sig platí 5 min, proto až těsně před stažením). */
 export async function ResolveTrack(permalinkUrl: string): Promise<{ track: SoundCloudTrack; sig: string }> {
