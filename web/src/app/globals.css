@@ -147,3 +147,12 @@ body {
   color: var(--accent);
   padding: 0;
 }
+/* Ambient mode (Ambient.tsx): karta bez barevného přechodu, bílá/černá podle
+   tématu. Karty píšou bílým textem - ve světlém tématu se mimo přehrávač
+   (ovládání leží na tmavém obrazu) přebarví na tmavý. */
+[data-ambient-card] { background: #fff; }
+.dark [data-ambient-card], [data-theme="dark"] [data-ambient-card] { background: #000; }
+:root:not(.dark):not([data-theme="dark"]) [data-ambient-card] :is([class*="text-white"], [class*="fill-white"]):not([data-player-frame] *) {
+  color: rgb(0 0 0 / 0.85);
+  fill: rgb(0 0 0 / 0.85);
+}

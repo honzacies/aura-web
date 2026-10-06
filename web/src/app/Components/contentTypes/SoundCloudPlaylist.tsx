@@ -2,7 +2,7 @@
 
 import { Avatar, Button } from "@heroui/react";
 import dayjs from "dayjs";
-import { Ambient } from "../Ambient";
+import { Ambient, useAmbientMode } from "../Ambient";
 import { MaterialIcon } from "../PlayerIcons";
 import { useCoverGradient } from "../useCoverGradient";
 import { ArtworkUrl, BestPreset, DownloadSoundCloudTrack, ResolveTrack } from "./SoundCloudDownload";
@@ -41,6 +41,8 @@ function FormatDuration(ms: number): string {
 export default function SoundCloudPlaylist({ json }: { json: SoundCloudPlaylist }) {
     const tracks = json.tracks.filter((t) => t?.title);
     const artworkUrl = json.artwork_url ? ArtworkUrl({ artwork_url: json.artwork_url }) : tracks[0] ? ArtworkUrl(tracks[0]) : "";
+    // s ambientem je karta bílá/černá podle tématu - barvu dělá záře (globals.css)
+    const isAmbient = useAmbientMode();
     const { imgRef, gradientCSS } = useCoverGradient(artworkUrl);
     const downloadable = tracks.filter((t) => BestPreset(t));
     const kind = json.set_type ? json.set_type : "playlist";
@@ -56,8 +58,8 @@ export default function SoundCloudPlaylist({ json }: { json: SoundCloudPlaylist 
 
     return (
         <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
-            <div className="relative p-4 rounded-2xl w-lg shadow-2xl">
-                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div data-ambient-card={isAmbient || undefined} className="relative p-4 rounded-2xl w-lg shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: isAmbient ? undefined : gradientCSS }}>
                     <img ref={imgRef} src={artworkUrl} alt="Color source" className="hidden" />
                 </div>
 

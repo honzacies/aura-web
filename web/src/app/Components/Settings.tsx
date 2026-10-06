@@ -3,7 +3,6 @@
 import { Button, InputGroup, Label, Modal, TextField } from "@heroui/react";
 import { cloneElement, type ReactElement, useEffect, useState } from "react";
 import { ACCESS_KEY_STORAGE, ReadAccessKey } from "./api";
-import { AmbientSwitch } from "./Ambient";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 
 interface TriggerProps {
@@ -86,11 +85,6 @@ export default function Settings({ trigger }: { trigger: ReactElement<TriggerPro
                                     <div className="flex flex-col gap-1">
                                         <p className="text-xs text-muted">theme</p>
                                         <ThemeSwitcher />
-                                    </div>
-
-                                    <div className="flex flex-col gap-1">
-                                        <p className="text-xs text-muted">ambient mode (glow around videos and covers)</p>
-                                        <AmbientSwitch />
                                     </div>
                                 </div>
                             </Modal.Body>

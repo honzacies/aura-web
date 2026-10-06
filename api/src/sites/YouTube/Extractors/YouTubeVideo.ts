@@ -38,7 +38,7 @@ function Side(f: YouTubeFormat): number | null {
 
 /** Klient posílá `id` zpátky do /stream jako `quality`. */
 function QualityId(f: YouTubeFormat): string {
-    return `${Side(f)}p-${f.codec}`;
+    return `${Side(f)}p${f.premium ? "-premium" : ""}-${f.codec}`;
 }
 
 async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic", withCookies: boolean): Promise<ExtractorResult> {
@@ -83,7 +83,7 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
                 hasAudioOnly: audio.length > 0,
                 qualities: video.map(f => ({
                     id: QualityId(f),
-                    label: `${Side(f)}p · ${f.codec}`,
+                    label: `${Side(f)}p${f.premium ? " Premium" : ""} · ${f.codec}`,
                     height: Side(f),
                     aspect: f.width && f.height ? f.width / f.height : null,
                     bandwidth: f.bitrate,
@@ -146,7 +146,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
         const fresh = await GetVideoInfo(session.videoId, session.withCookies === true);
         if (IsYouTubeError(fresh)) return null;
         const pool = wantsAudio ? fresh.audio : fresh.video;
-        return pool.find(f => f.height === target.height && f.codec === target.codec)?.url ?? null;
+        return pool.find(f => f.height === target.height && f.codec === target.codec && f.premium === target.premium)?.url ?? null;
     };
 
     const mimeType = target.mimeType.split(";")[0] ?? "application/octet-stream";

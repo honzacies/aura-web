@@ -270,6 +270,8 @@ export interface YouTubeFormat {
     width: number | null;
     height: number | null;
     bitrate: number;
+    /** „1080p Premium" - vyšší bitrate pro účty s Premium (WEB s cookies). */
+    premium: boolean;
 }
 
 /** Co SABR potřebuje navíc k formátům; platí pro celou player response. */
@@ -332,6 +334,7 @@ async function ToFormat(raw: any, yt: Innertube, allowSabr: boolean): Promise<Yo
         width: raw.width ?? null,
         height: raw.height ?? null,
         bitrate: raw.bitrate ?? 0,
+        premium: /premium/i.test(String(raw.quality_label ?? "")),
     };
 }
 
@@ -480,7 +483,7 @@ export async function GetVideoInfo(videoId: string, withCookies = false): Promis
         formats
             .filter(f => f.mimeType.startsWith("video/"))
             .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || b.bitrate - a.bitrate)
-            .map(f => [`${f.height}p-${f.codec}`, f] as const),
+            .map(f => [`${f.height}p${f.premium ? "-premium" : ""}-${f.codec}`, f] as const),
     ).values()];
     // AAC napřed: do MP4 se zabalí bez řečí a přehraje ho všechno. Opus/WebM
     // zůstává jako záloha pro videa, co AAC nemají.

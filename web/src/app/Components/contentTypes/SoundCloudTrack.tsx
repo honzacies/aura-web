@@ -4,7 +4,7 @@ import { Avatar, Button, Popover, Spinner } from "@heroui/react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useEffect, useRef, useState } from "react";
-import { Ambient } from "../Ambient";
+import { Ambient, useAmbientMode } from "../Ambient";
 import { FetchStreamBlob } from "../api";
 import { ArtworkUrl, DownloadSoundCloudTrack, IsDownloadable, PRESET_LABELS } from "./SoundCloudDownload";
 import { MediaControls, PlayFlash } from "../MediaControls";
@@ -165,6 +165,10 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
 
     const artworkUrl = ArtworkUrl(json);
 
+    // s ambientem je karta bílá/černá podle tématu - barvu dělá záře (globals.css)
+
+    const isAmbient = useAmbientMode();
+
     const { imgRef, gradientCSS } = useCoverGradient(artworkUrl);
 
     // Blob drží celou skladbu v paměti, po odchodu ji pustit.
@@ -223,8 +227,8 @@ export default function SoundCloudTrack({ json, sig }: { json: SoundCloudTrack; 
                 onWaiting={() => setIsBuffering(true)}
                 onPlaying={() => setIsBuffering(false)}
             />
-            <div className="relative p-4 rounded-2xl w-lg shadow-2xl">
-                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div data-ambient-card={isAmbient || undefined} className="relative p-4 rounded-2xl w-lg shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: isAmbient ? undefined : gradientCSS }}>
                     <img ref={imgRef} src={artworkUrl} alt="Color source" className="hidden" />
                 </div>
 

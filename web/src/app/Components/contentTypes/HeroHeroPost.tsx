@@ -4,7 +4,7 @@ import { Avatar } from "@heroui/react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useMemo, useState } from "react";
-import { Ambient } from "../Ambient";
+import { Ambient, useAmbientMode } from "../Ambient";
 import { DownloadMenu, type HlsStream, QueueVideoDownload, VideoPlayer } from "../HlsMedia";
 import { useCoverGradient } from "../useCoverGradient";
 
@@ -80,6 +80,8 @@ export default function HeroHeroPost({ json, sig }: { json: HeroHeroResponse; si
     const isVideo = Boolean(stream) || Boolean(asset && VIDEO_TYPES.includes(asset.__typename));
     const isYoutube = asset?.__typename === "PostYoutubeAsset";
     const thumbnail = asset ? ThumbnailOf(asset) : "";
+    // s ambientem je karta bílá/černá podle tématu - barvu dělá záře (globals.css)
+    const isAmbient = useAmbientMode();
     const { imgRef, gradientCSS } = useCoverGradient(thumbnail);
 
     function Download(quality: string, isAudio: boolean) {
@@ -96,8 +98,8 @@ export default function HeroHeroPost({ json, sig }: { json: HeroHeroResponse; si
 
     return (
         <div className="w-full min-h-full pt-8 pb-24 flex flex-row items-center justify-center">
-            <div className="relative p-4 rounded-2xl w-xl shadow-2xl">
-                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: gradientCSS }}>
+            <div data-ambient-card={isAmbient || undefined} className="relative p-4 rounded-2xl w-xl shadow-2xl">
+                <div className="absolute inset-0 rounded-2xl pointer-events-none transition-all duration-700" style={{ background: isAmbient ? undefined : gradientCSS }}>
                     <img ref={imgRef} src={thumbnail} alt="Color source" className="hidden" />
                 </div>
 

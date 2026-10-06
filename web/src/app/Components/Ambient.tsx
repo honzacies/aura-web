@@ -1,6 +1,5 @@
 "use client";
 
-import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
@@ -35,7 +34,7 @@ export function SetAmbient(on: boolean) {
     for (const listener of listeners) listener();
 }
 
-/** Zapnuto/vypnuto - sdílené přes nastavení aplikace i přehrávače. */
+/** Zapnuto/vypnuto - přepíná se v nastavení přehrávače, platí pro všechny karty. */
 export function useAmbientMode(): boolean {
     return useSyncExternalStore(
         listener => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -107,22 +106,5 @@ export function Ambient({ image }: { image?: string | null | undefined }) {
             <canvas ref={bottomRef} width={SIZE} height={SIZE} className="absolute inset-0 h-full w-full" />
             <canvas ref={topRef} width={SIZE} height={SIZE} className="absolute inset-0 h-full w-full opacity-0" />
         </div>
-    );
-}
-
-/** Přepínač do nastavení aplikace (stejný prvek jako téma). */
-export function AmbientSwitch() {
-    const isOn = useAmbientMode();
-    return (
-        <ToggleButtonGroup
-            aria-label="Ambient mode"
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[isOn ? "on" : "off"]}
-            onSelectionChange={keys => { const [key] = keys; SetAmbient(key === "on"); }}
-        >
-            <ToggleButton id="off">off</ToggleButton>
-            <ToggleButton id="on">on</ToggleButton>
-        </ToggleButtonGroup>
     );
 }

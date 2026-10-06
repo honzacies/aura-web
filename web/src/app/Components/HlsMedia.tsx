@@ -67,13 +67,15 @@ function PlaybackQuality(qualities: HlsQuality[]): HlsQuality | undefined {
  */
 function PlaybackQualities(qualities: HlsQuality[]): PlayerQuality[] {
     const playable = qualities.some(IsH264) ? qualities.filter(IsH264) : qualities;
-    const byHeight = new Map<number, HlsQuality>();
+    const byLabel = new Map<string, HlsQuality>();
     for (const q of playable) {
         if (q.height === null || q.height > PLAYBACK_MAX_HEIGHT) continue;
-        if (!byHeight.has(q.height)) byHeight.set(q.height, q);
+        // „1080p Premium" (YouTube, vyšší bitrate) je vlastní položka jako na YouTube
+        const label = `${q.height}p${q.id.includes("-premium") ? " Premium" : ""}`;
+        if (!byLabel.has(label)) byLabel.set(label, q);
     }
     // qualities jsou z API seřazené od nejlepší, Map drží pořadí vložení
-    return [{ id: "auto", label: "Auto" }, ...[...byHeight.values()].map(q => ({ id: q.id, label: `${q.height}p` }))];
+    return [{ id: "auto", label: "Auto" }, ...[...byLabel].map(([label, q]) => ({ id: q.id, label }))];
 }
 
 interface VideoPlayerProps {

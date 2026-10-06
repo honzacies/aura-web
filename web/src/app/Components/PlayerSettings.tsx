@@ -44,7 +44,7 @@ function QualityBadge(qualities: PlayerQuality[] | undefined, quality: string | 
     const active = quality && quality !== "auto"
         ? qualities?.find(q => q.id === quality)
         : qualities?.find(q => q.id !== "auto");
-    const height = Number(active?.label.replace(/p$/, ""));
+    const height = Number.parseInt(active?.label ?? "", 10); // „1080p" i „1080p Premium"
     if (!Number.isFinite(height)) return null;
     return height >= 2160 ? "4K" : height >= 720 ? "HD" : null;
 }
