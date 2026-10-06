@@ -13,6 +13,8 @@ export interface PublicQuality {
     id: string;
     label: string;
     height: number | null;
+    /** Šířka / výška (4:3, 1:1, shorts 9:16…) - podle toho se tvaruje přehrávač. */
+    aspect?: number | null;
     bandwidth: number;
     codecs: string | null;
 }
@@ -71,6 +73,7 @@ function BuildQualities(variants: HLSVariant[]): SessionQuality[] {
                 ? (isMixed && family ? `${side}p · ${family}` : `${side}p`)
                 : `Stream ${i + 1}`,
             height: side,
+            aspect: variant.width && variant.height ? variant.width / variant.height : null,
             bandwidth: variant.bandwidth,
             codecs: variant.codecs,
             uri: variant.uri,

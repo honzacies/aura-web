@@ -64,6 +64,9 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
     const { video, page, stream } = json;
     const [descriptionOpen, setDescriptionOpen] = useState(false);
     const thumbnail = BestThumbnail(video);
+    // Poměr stran z nejlepšího formátu (4:3, 1:1, shorts 9:16…); bez rozměrů 16:9.
+    // Šířka je omezená výškou okna, ať se vysoké video vejde celé.
+    const ratio = stream.qualities[0]?.aspect || 16 / 9;
     const { imgRef, gradientCSS } = useCoverGradient(thumbnail);
     // stránka videa má přednost - YouTube A/B testuje názvy a player může vrátit jiný
     const title = page?.title || video.title?.trim() || video.id;
@@ -103,7 +106,10 @@ export default function YouTubeVideo({ json, sig, isMusic = false }: { json: You
                         <p className="text-white">{isMusic ? "youtube music" : "youtube"}</p>
                     </div>
 
-                    <div className="relative rounded-xl overflow-hidden aspect-video">
+                    <div
+                        className="relative mx-auto rounded-xl overflow-hidden"
+                        style={{ aspectRatio: ratio, width: `min(100%, calc(70vh * ${ratio}))` }}
+                    >
                         <VideoPlayer sig={sig} stream={stream} index={stream.index} thumbnail={thumbnail} title={title} />
                     </div>
 

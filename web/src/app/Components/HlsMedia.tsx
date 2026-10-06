@@ -19,6 +19,8 @@ export interface HlsQuality {
     id: string;
     label: string;
     height: number | null;
+    /** Šířka / výška - podle něj karta tvaruje přehrávač (4:3, 1:1, shorts 9:16…). */
+    aspect?: number | null;
     bandwidth: number;
     codecs: string | null;
 }

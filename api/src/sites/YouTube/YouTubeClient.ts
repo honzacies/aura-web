@@ -267,6 +267,7 @@ export interface YouTubeFormat {
     size: number;
     mimeType: string;
     codec: string;
+    width: number | null;
     height: number | null;
     bitrate: number;
 }
@@ -328,6 +329,7 @@ async function ToFormat(raw: any, yt: Innertube, allowSabr: boolean): Promise<Yo
         size: Number(raw.content_length),
         mimeType: String(raw.mime_type ?? ""),
         codec: CodecName(String(raw.mime_type ?? "")),
+        width: raw.width ?? null,
         height: raw.height ?? null,
         bitrate: raw.bitrate ?? 0,
     };

@@ -31,6 +31,16 @@ export function YouTubeMusicExtractor(url: string, withCookies: boolean): Promis
 }
 
 /** `withCookies` = platný invite kód -> klient WEB s cookies účtu, jinak TV. */
+/** Kvalita podle kratší strany, jako u HLS: svislé 1440×2358 (shorts) je 1440p. */
+function Side(f: YouTubeFormat): number | null {
+    return f.width && f.height ? Math.min(f.width, f.height) : f.height;
+}
+
+/** Klient posílá `id` zpátky do /stream jako `quality`. */
+function QualityId(f: YouTubeFormat): string {
+    return `${Side(f)}p-${f.codec}`;
+}
+
 async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMusic", withCookies: boolean): Promise<ExtractorResult> {
     const videoId = ExtractVideoId(url);
     if (!videoId) return ExtractFailed("err.youtube_invalid_url");
@@ -72,9 +82,10 @@ async function ExtractYouTube(url: string, content: "YouTubeVideo" | "YouTubeMus
                 duration,
                 hasAudioOnly: audio.length > 0,
                 qualities: video.map(f => ({
-                    id: `${f.height}p-${f.codec}`,
-                    label: `${f.height}p · ${f.codec}`,
-                    height: f.height,
+                    id: QualityId(f),
+                    label: `${Side(f)}p · ${f.codec}`,
+                    height: Side(f),
+                    aspect: f.width && f.height ? f.width / f.height : null,
                     bandwidth: f.bitrate,
                     codecs: f.codec,
                 })),
@@ -123,7 +134,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
         ? audios[0]
         : (params.quality === "auto"
             ? videos[0]
-            : videos.find(f => `${f.height}p-${f.codec}` === params.quality));
+            : videos.find(f => QualityId(f) === params.quality));
 
     if (!target) return reply.code(400).send({ err: "err.youtube_invalid_quality" });
 
