@@ -82,6 +82,8 @@ export function ChunkedStream(
     initialUrl: string,
     size: number,
     refresh?: () => Promise<string | null>,
+    /** Hlášení o pruzích pro frontu ve webu (viz StreamStatus.ts). */
+    onLanes?: (lanes: number, event: "single" | "added" | "backoff") => void,
 ): ReadableStream<Uint8Array> {
     let url = initialUrl;
     /** Kolik bajtů už šlo klientovi. */
@@ -91,6 +93,7 @@ export function ChunkedStream(
     let resumes = 0;
 
     const lanes: Lane[] = [];
+    onLanes?.(1, "single");
 
     // --- zrychlování ---------------------------------------------------------
     let wantLanes = 1;
@@ -102,7 +105,10 @@ export function ChunkedStream(
 
     /** Zpátky na jeden pruh - stalo se něco, co nemá cenu přetlačovat. */
     function Backoff(why: string) {
-        if (wantLanes > 1) console.log(`ChunkedStream: zpátky na 1 pruh (${why})`);
+        if (wantLanes > 1) {
+            console.log(`ChunkedStream: zpátky na 1 pruh (${why})`);
+            onLanes?.(1, "backoff");
+        }
         wantLanes = 1;
         cooldownUntil = Date.now() + COOLDOWN_MS;
         since = Date.now();
@@ -131,6 +137,7 @@ export function ChunkedStream(
                 wantLanes = Math.max(1, wantLanes - 1);
                 cooldownUntil = Date.now() + COOLDOWN_MS;
                 console.log(`ChunkedStream: pruh navíc nezrychlil (${(rate / 1e6).toFixed(1)} vs ${(rateBefore / 1e6).toFixed(1)} MB/s), zůstávám na ${wantLanes}`);
+                onLanes?.(wantLanes, wantLanes === 1 ? "single" : "added");
             }
             rateBefore = 0;
             return;
@@ -140,6 +147,7 @@ export function ChunkedStream(
             wantLanes++;
             rateBefore = rate;
             console.log(`ChunkedStream: přidávám pruh (${wantLanes}), teď ${(rate / 1e6).toFixed(1)} MB/s`);
+            onLanes?.(wantLanes, "added");
         }
     }
 

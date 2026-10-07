@@ -102,6 +102,27 @@ export function RequestStream({ signal, ...body }: StreamRequest): Promise<Respo
     });
 }
 
+/** Stav stahování na serveru - kolik má pruhů a co se naposledy stalo. */
+export interface StreamStatus {
+    lanes: number;
+    event: "single" | "added" | "backoff";
+}
+
+/** Jedním dotazem pro všechna běžící stahování. Neznámé sigy prostě chybí. */
+export async function FetchStreamStatuses(keys: string[]): Promise<Record<string, StreamStatus>> {
+    if (keys.length === 0) return {};
+    try {
+        const res = await fetch(`${API_BASE}/stream-status`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...GetAccessKeyHeader() },
+            body: JSON.stringify({ keys: keys.map(CurrentSig) }),
+        });
+        return res.ok ? await res.json() as Record<string, StreamStatus> : {};
+    } catch {
+        return {};
+    }
+}
+
 /** Chybové kódy z /stream -> věta pro uživatele (fronta i přehrávač). */
 const STREAM_ERROR_TEXT: Record<string, string> = {
     "error.invalid_sig": "This link expired - open it again.",

@@ -46,6 +46,19 @@ function ItemProgress(item: QueueItem): number {
     }
 }
 
+/**
+ * Co zrovna dělá server se spojeními. Stahování začíná jedním „pruhem" a
+ * přidává další, dokud to drží - viz ChunkedStream v API.
+ */
+function PipeText(item: QueueItem): string | null {
+    if (!item.pipes || item.phase !== "downloading") return null;
+    switch (item.pipes.event) {
+        case "single": return "currently just one pipe";
+        case "added": return `ok everything chill, let's add another pipe (${item.pipes.lanes} now)`;
+        case "backoff": return "pipe broke, falling back to one pipe";
+    }
+}
+
 /** Spojení uškrtil zdroj; server už navazuje, takže to většinou samo naskočí. */
 const STALLED_TEXT = "Oh shit the pipe just broke. Don't worry, we're already getting a new one.";
 
@@ -95,6 +108,10 @@ function QueueRow({ item }: { item: QueueItem }) {
             </ProgressBar>
 
             <p className={`text-xs tabular-nums ${item.phase === "error" ? "text-danger" : item.isStalled ? "text-warning" : "text-muted"}`}>{StatusText(item)}</p>
+
+            {!item.isStalled && PipeText(item) && (
+                <p className="text-[11px] text-muted/70">{PipeText(item)}</p>
+            )}
 
             {/* Po stopách, ať je vidět, jestli se ještě tahá obraz, nebo už jen zvuk */}
             {item.phase === "downloading" && item.tracks.length > 0 && (

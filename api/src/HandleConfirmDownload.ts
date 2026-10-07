@@ -40,6 +40,7 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
     if (Sesh.content === "HeroHeroPost") {
         return await HeroHeroPostPipe(Sesh, {
             mode: body.mode,
+            key: body.key,
             quality: body.quality || "auto",
             index: body.index,
         }, reply)
@@ -49,6 +50,7 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
     if (Sesh.content === "YouTubeVideo" || Sesh.content === "YouTubeMusic") {
         return await YouTubeVideoPipe(Sesh, {
             mode: body.mode,
+            key: body.key,
             quality: body.quality || "auto",
             index: body.index,
         }, reply)

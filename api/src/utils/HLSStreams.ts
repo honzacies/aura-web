@@ -119,6 +119,8 @@ export interface HlsPipeParams {
     mode: "auto" | "video" | "audio";
     quality: string;
     index?: number | undefined;
+    /** Sig požadavku - pod ním se hlásí stav stahování do fronty ve webu. */
+    key?: string | undefined;
 }
 
 /**

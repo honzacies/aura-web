@@ -7,6 +7,7 @@ import { SoundCloud } from './src/sites/SoundCloud/SoundCloudClient.js';
 import { HeroHero } from './src/sites/HeroHero/HeroHeroClient.js';
 import { ACCESS_KEY_HEADER, RejectIfUnauthorized } from './src/utils/AccessKey.js';
 import { RateLimit } from './src/utils/RateLimit.js';
+import { GetStreamStatuses } from './src/utils/StreamStatus.js';
 import { ToolSuitePost, ToolSuitePreview } from './src/ToolSuitePanel.js';
 
 /**
@@ -128,6 +129,26 @@ server.post('/renew', {
   if (!next) return reply.code(409).send({ err: 'error.sig_not_renewable' })
 
   return reply.send({ sig: next, expiresIn: Math.floor((Sesh.expiresIn(next) ?? 0) / 1000) })
+})
+
+/**
+ * Co zrovna dělá stahování (kolik pruhů, co se naposledy stalo). Jedním
+ * dotazem pro všechna běžící stahování, ať se web neptá zvlášť na každé.
+ * Vrací jen to, co pod daným sigem opravdu běží - sig se uhodnout nedá.
+ */
+server.post('/stream-status', {
+  schema: {
+    body: {
+      type: 'object',
+      required: ['keys'],
+      properties: {
+        keys: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 128 } },
+      },
+    },
+  },
+}, async (request) => {
+  const { keys } = request.body as { keys: string[] }
+  return GetStreamStatuses(keys)
 })
 
 /** sig -> syrový buffer média */

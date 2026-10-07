@@ -365,7 +365,7 @@ export function QueueVideoDownload({ sig, stream, quality, isAudio, name, tags, 
 
         report({ phase: "saving" });
         SaveBlob(blob, `${name}-${quality}.mp4`);
-    });
+    }, sig);
 }
 
 /**

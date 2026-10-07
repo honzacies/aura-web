@@ -9,6 +9,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { CurrentSig, FetchStreamStatuses, type StreamStatus } from "./api";
 
 export type QueuePhase = "waiting" | "downloading" | "remuxing" | "saving" | "done" | "error" | "cancelled";
 
@@ -39,6 +40,10 @@ export interface QueueItem {
     speed: number | null;
     /** Pár sekund nepřišel ani bajt - server mezitím navazuje spojení. */
     isStalled: boolean;
+    /** Sig, pod kterým běží stahování - podle něj se zjišťuje stav na serveru. */
+    sig: string | null;
+    /** Kolik pruhů má server otevřených a co se naposledy stalo. */
+    pipes: StreamStatus | null;
     error: string | null;
 }
 
@@ -64,6 +69,35 @@ const stallTimers = new Map<string, ReturnType<typeof setTimeout>>();
  * takže to většinou samo naskočí - ale uživatel ať nekouká na zamrzlé číslo.
  */
 const STALL_MS = 6_000;
+
+/** Jak často se server ptáme, kolik má pruhů. */
+const PIPES_POLL_MS = 3_000;
+let pipesTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Dokud něco běží, jedním dotazem se zjistí stav všech stahování naráz.
+ * Jakmile není co sledovat, hlídání se zastaví.
+ */
+function WatchPipes() {
+    if (pipesTimer) return;
+
+    const timer = setInterval(async () => {
+        const running = items.filter(item => item.sig !== null && item.phase === "downloading");
+        if (running.length === 0) {
+            clearInterval(timer);
+            pipesTimer = null;
+            return;
+        }
+
+        const sigs = running.map(item => item.sig as string);
+        const statuses = await FetchStreamStatuses(sigs);
+        for (const item of running) {
+            const status = statuses[CurrentSig(item.sig as string)];
+            if (status) Update(item.id, () => ({ pipes: status }));
+        }
+    }, PIPES_POLL_MS);
+    pipesTimer = timer;
+}
 
 /** Po každém kousku dat znovu - ticho delší než STALL_MS se ukáže ve frontě. */
 function WatchStall(id: string) {
@@ -150,13 +184,16 @@ export async function RunQueued(
     source: QueueItem["source"],
     tracks: Array<{ kind: TrackKind; estimate: number | null }>,
     task: (context: QueueContext) => Promise<void>,
+    /** Bez něj se jen nezjišťuje stav pruhů (remux ho nemá). */
+    sig?: string,
 ): Promise<void> {
     const id = crypto.randomUUID();
     const controller = new AbortController();
     controllers.set(id, controller);
 
     items = [{
-        id, title, source, phase: "waiting", bytes: 0, ratio: null, speed: null, isStalled: false, error: null,
+        id, title, source, phase: "waiting", bytes: 0, ratio: null, speed: null, isStalled: false,
+        sig: sig ?? null, pipes: null, error: null,
         tracks: tracks.map(track => ({ ...track, bytes: 0, isDone: false })),
     }, ...items];
     Emit();
@@ -173,6 +210,8 @@ export async function RunQueued(
         },
         signal: controller.signal,
     };
+
+    WatchPipes();
 
     try {
         await task(context);
