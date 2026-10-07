@@ -33,8 +33,20 @@ const CHUNK_BYTES = 8 * 1024 * 1024;
  * from server" - i když je soubor celý. Tady se proto hlídá, kolik bajtů už
  * prošlo: máme-li všechno, stream se normálně zavře, jinak se chyba pošle dál.
  */
-function Resilient(source: ReadableStream<Uint8Array>, expected: number, label: string): ReadableStream<Uint8Array> {
+function Resilient(source: ReadableStream<Uint8Array>, expected: number, label: string, stop: () => void): ReadableStream<Uint8Array> {
     const reader = source.getReader();
+    /**
+     * Jakmile tenhle stream skončí (dojede, spadne, nebo ho klient zavře),
+     * musí se zastavit i googlevideo. Bez toho si dál říká o segmenty, cpe je
+     * do zavřeného controlleru a logy zasype „Invalid state: Controller is
+     * already closed" i s marnými pokusy o zopakování.
+     */
+    let stopped = false;
+    const Stop = () => {
+        if (stopped) return;
+        stopped = true;
+        try { stop(); } catch { /* `abort()` shodí vnitřní stream chybou, ta už nikoho nezajímá */ }
+    };
     let sent = 0;
     let rest: Uint8Array | null = null;
 
@@ -58,18 +70,24 @@ function Resilient(source: ReadableStream<Uint8Array>, expected: number, label: 
                 // „attestation required" = YouTube přestal věřit PO tokenu, ne chyba u nás
                 const hint = String(err?.message ?? "").includes("attestation") ? " (YouTube chce důvěryhodnější PO token)" : "";
                 const message = `YouTube SABR (${label}): ${(sent / 1024 / 1024).toFixed(1)} z ${(expected / 1024 / 1024).toFixed(1)} MB, konec - ${err?.message ?? err}${hint}`;
+                Stop();
                 if (complete) { console.log(message); controller.close(); } else { console.error(message); controller.error(err); }
                 return;
             }
 
             if (result.done) {
                 console.log(`YouTube SABR (${label}): hotovo, ${(sent / 1024 / 1024).toFixed(1)} MB`);
+                Stop();
                 controller.close();
                 return;
             }
             Emit(controller, result.value);
         },
-        cancel: reason => reader.cancel(reason),
+        cancel(reason) {
+            const closed = reader.cancel(reason).catch(() => undefined);
+            Stop();
+            return closed;
+        },
     });
 }
 
@@ -139,7 +157,7 @@ export async function SabrTrackStream(
     });
 
     const track = wantsAudio ? audioStream : videoStream;
-    return Resilient(track, target.size, `${target.itag} ${wantsAudio ? "zvuk" : "obraz"}`);
+    return Resilient(track, target.size, `${target.itag} ${wantsAudio ? "zvuk" : "obraz"}`, () => stream.abort());
 }
 
 /**
