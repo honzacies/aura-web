@@ -37,6 +37,8 @@ export interface QueueItem {
     ratio: number | null;
     /** B/s za poslední ~3 s stahování, null než je z čeho počítat. */
     speed: number | null;
+    /** Pár sekund nepřišel ani bajt - server mezitím navazuje spojení. */
+    isStalled: boolean;
     error: string | null;
 }
 
@@ -53,6 +55,26 @@ let items: QueueItem[] = EMPTY;
 const listeners = new Set<() => void>();
 /** Mimo `items`, ať stav fronty zůstane čistá data. */
 const controllers = new Map<string, AbortController>();
+/** Hlídač ticha - mimo `items`, ať stav fronty zůstane čistá data. */
+const stallTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Jak dlouho nesmí přijít ani bajt, než to fronta přizná. Server mezitím
+ * zahazuje uškrcené spojení a navazuje od stejného místa (ChunkedStream),
+ * takže to většinou samo naskočí - ale uživatel ať nekouká na zamrzlé číslo.
+ */
+const STALL_MS = 6_000;
+
+/** Po každém kousku dat znovu - ticho delší než STALL_MS se ukáže ve frontě. */
+function WatchStall(id: string) {
+    clearTimeout(stallTimers.get(id));
+    stallTimers.set(id, setTimeout(() => Update(id, () => ({ isStalled: true, speed: null })), STALL_MS));
+}
+
+function ClearStall(id: string) {
+    clearTimeout(stallTimers.get(id));
+    stallTimers.delete(id);
+}
 
 /**
  * Rychlost jako rozdíl bajtů přes klouzavé okno - okamžitá hodnota mezi
@@ -134,18 +156,21 @@ export async function RunQueued(
     controllers.set(id, controller);
 
     items = [{
-        id, title, source, phase: "waiting", bytes: 0, ratio: null, speed: null, error: null,
+        id, title, source, phase: "waiting", bytes: 0, ratio: null, speed: null, isStalled: false, error: null,
         tracks: tracks.map(track => ({ ...track, bytes: 0, isDone: false })),
     }, ...items];
     Emit();
 
     const context: QueueContext = {
         report: update => Update(id, () => update),
-        progress: (kind, bytes, isDone = false) => Update(id, item => {
-            const next = item.tracks.map(track => track.kind === kind ? { ...track, bytes, isDone: isDone || track.isDone } : track);
-            const total = next.reduce((sum, track) => sum + track.bytes, 0);
-            return { tracks: next, bytes: total, speed: MeasureSpeed(id, total) };
-        }),
+        progress: (kind, bytes, isDone = false) => {
+            WatchStall(id);
+            Update(id, item => {
+                const next = item.tracks.map(track => track.kind === kind ? { ...track, bytes, isDone: isDone || track.isDone } : track);
+                const total = next.reduce((sum, track) => sum + track.bytes, 0);
+                return { tracks: next, bytes: total, speed: MeasureSpeed(id, total), isStalled: false };
+            });
+        },
         signal: controller.signal,
     };
 
@@ -162,5 +187,6 @@ export async function RunQueued(
     } finally {
         controllers.delete(id);
         speedSamples.delete(id);
+        ClearStall(id);
     }
 }

@@ -22,7 +22,7 @@ const MAX_REFRESH_ATTEMPTS = 3;
  * zároveň přehrává) - spojení nezavře, jen přestane posílat. Timeout má jinak
  * jen hlavička, takže bez tohohle by stahování viselo navždy.
  */
-const STALL_MS = 15_000;
+const STALL_MS = 5_000;
 
 /** Kolikrát se smí navázat po zaseknutí, než to vzdáme. */
 const MAX_RESUMES = 20;

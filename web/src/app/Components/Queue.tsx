@@ -46,8 +46,12 @@ function ItemProgress(item: QueueItem): number {
     }
 }
 
+/** Spojení uškrtil zdroj; server už navazuje, takže to většinou samo naskočí. */
+const STALLED_TEXT = "Oh shit the pipe just broke. Don't worry, we're already getting a new one.";
+
 function StatusText(item: QueueItem): string {
     const estimate = TotalEstimate(item.tracks);
+    if (item.isStalled && item.phase === "downloading") return STALLED_TEXT;
     switch (item.phase) {
         case "waiting": return "preparing…";
         case "downloading": return `downloading… ${FormatSize(item.bytes)}${estimate ? ` of ~${FormatSize(estimate)}` : ""}${item.speed ? ` (${FormatSize(item.speed)}/s)` : ""}`;
@@ -90,7 +94,7 @@ function QueueRow({ item }: { item: QueueItem }) {
                 <ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track>
             </ProgressBar>
 
-            <p className={`text-xs tabular-nums ${item.phase === "error" ? "text-danger" : "text-muted"}`}>{StatusText(item)}</p>
+            <p className={`text-xs tabular-nums ${item.phase === "error" ? "text-danger" : item.isStalled ? "text-warning" : "text-muted"}`}>{StatusText(item)}</p>
 
             {/* Po stopách, ať je vidět, jestli se ještě tahá obraz, nebo už jen zvuk */}
             {item.phase === "downloading" && item.tracks.length > 0 && (
