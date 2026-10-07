@@ -39,6 +39,51 @@ function Serve(data: Uint8Array, options: { stallAfter?: number } = {}) {
     });
 }
 
+/**
+ * Pomalý server: rozsah posílá po 64 kB s prodlevou, takže stahování trvá dost
+ * dlouho na to, aby se stihly přidat pruhy. Počítá, kolik požadavků běželo
+ * nejvíc naráz.
+ */
+function ServeSlow(data: Uint8Array, delayMs = 10) {
+    const stats = { peak: 0, concurrent: 0 };
+
+    const server = Bun.serve({
+        port: 0,
+        idleTimeout: 60,
+        fetch(request) {
+            const range = request.headers.get("range")?.match(/bytes=(\d+)-(\d+)/);
+            if (!range) return new Response("bez rozsahu", { status: 400 });
+
+            const start = Number(range[1]);
+            const end = Math.min(Number(range[2]), data.length - 1);
+
+            const pieces: Uint8Array[] = [];
+            for (let at = start; at <= end; at += 65_536) {
+                pieces.push(data.subarray(at, Math.min(at + 65_536, end + 1)));
+            }
+
+            stats.concurrent++;
+            stats.peak = Math.max(stats.peak, stats.concurrent);
+            let index = 0;
+            let counted = true;
+            const Finish = () => { if (counted) { counted = false; stats.concurrent--; } };
+
+            const body = new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    if (index >= pieces.length) { Finish(); controller.close(); return; }
+                    await Bun.sleep(delayMs);
+                    controller.enqueue(pieces[index++]!);
+                },
+                cancel: Finish,
+            });
+
+            return new Response(body, { status: 206, headers: { "content-type": "application/octet-stream" } });
+        },
+    });
+
+    return { server, stats };
+}
+
 async function Collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
     const reader = stream.getReader();
     const parts: Uint8Array[] = [];
@@ -68,6 +113,21 @@ describe("ChunkedStream", () => {
             await server.stop(true);
         }
     });
+
+    it("při čistém toku přidá pruh a pořadí dat se nerozhodí", async () => {
+        // 40 MB po 64 kB s prodlevou = stahování na víc než tři sekundy,
+        // takže se musí stihnout přidat aspoň jeden pruh
+        const big = new Uint8Array(40_000_000).map((_, i) => i % 251);
+        const { server, stats } = ServeSlow(big);
+        try {
+            const got = await Collect(ChunkedStream(server.url.href, big.length));
+            expect(got.length).toBe(big.length);
+            expect(got).toEqual(big);
+            expect(stats.peak).toBeGreaterThan(1);
+        } finally {
+            await server.stop(true);
+        }
+    }, 120_000);
 
     it("naváže na zaseknutém spojení od stejného bajtu", async () => {
         // první rozsah se zasekne po kilobajtu a spojení nechá viset,
