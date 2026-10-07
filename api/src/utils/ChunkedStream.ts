@@ -54,6 +54,19 @@ const RAMP_GAIN = 1.15;
 /** Po couvnutí se chvíli nezkouší nic nového. */
 const COOLDOWN_MS = 30_000;
 
+/**
+ * Strop pruhů navíc pro **celý server**. Bez něj by 40 souběžných stahování
+ * (STREAMS_TOTAL) × 4 pruhy znamenalo 160 spojení ven a ~120 MB předčítání.
+ * Když je rozpočet vyčerpaný, stahování prostě zůstane na jednom pruhu.
+ */
+const MAX_EXTRA_LANES = 24;
+let extraLanesInUse = 0;
+
+/** Kolik pruhů navíc má server právě rozdané (diagnostika, test). */
+export function ExtraLanesInUse(): number {
+    return extraLanesInUse;
+}
+
 function WithTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`ticho ${ms} ms`)), ms);
@@ -102,6 +115,14 @@ export function ChunkedStream(
     /** Rychlost před přidáním pruhu - podle ní se pozná, jestli pomohl. */
     let rateBefore = 0;
     let cooldownUntil = 0;
+    /** Kolik pruhů navíc si tohle stahování vzalo ze serverového rozpočtu. */
+    let myExtra = 0;
+
+    function ReleaseExtra(count = myExtra) {
+        const give = Math.min(count, myExtra);
+        myExtra -= give;
+        extraLanesInUse -= give;
+    }
 
     /** Zpátky na jeden pruh - stalo se něco, co nemá cenu přetlačovat. */
     function Backoff(why: string) {
@@ -109,6 +130,7 @@ export function ChunkedStream(
             console.log(`ChunkedStream: zpátky na 1 pruh (${why})`);
             onLanes?.(1, "backoff");
         }
+        ReleaseExtra();
         wantLanes = 1;
         cooldownUntil = Date.now() + COOLDOWN_MS;
         since = Date.now();
@@ -135,6 +157,7 @@ export function ChunkedStream(
         if (rateBefore > 0) {
             if (rate < rateBefore * RAMP_GAIN) {
                 wantLanes = Math.max(1, wantLanes - 1);
+                ReleaseExtra(1);
                 cooldownUntil = Date.now() + COOLDOWN_MS;
                 console.log(`ChunkedStream: pruh navíc nezrychlil (${(rate / 1e6).toFixed(1)} vs ${(rateBefore / 1e6).toFixed(1)} MB/s), zůstávám na ${wantLanes}`);
                 onLanes?.(wantLanes, wantLanes === 1 ? "single" : "added");
@@ -143,8 +166,10 @@ export function ChunkedStream(
             return;
         }
 
-        if (wantLanes < MAX_LANES && opened < size) {
+        if (wantLanes < MAX_LANES && opened < size && extraLanesInUse < MAX_EXTRA_LANES) {
             wantLanes++;
+            myExtra++;
+            extraLanesInUse++;
             rateBefore = rate;
             console.log(`ChunkedStream: přidávám pruh (${wantLanes}), teď ${(rate / 1e6).toFixed(1)} MB/s`);
             onLanes?.(wantLanes, "added");
@@ -256,11 +281,11 @@ export function ChunkedStream(
         start: Fill,
         async pull(controller) {
             while (true) {
-                if (delivered >= size) { controller.close(); return; }
+                if (delivered >= size) { ReleaseExtra(); controller.close(); return; }
 
                 Fill();
                 const lane = lanes[0];
-                if (!lane) { controller.close(); return; }
+                if (!lane) { ReleaseExtra(); controller.close(); return; }
                 lane.cap = HEAD_BUFFER;
 
                 const ready = lane.buffered.shift();
@@ -275,6 +300,7 @@ export function ChunkedStream(
 
                 if (lane.failed) {
                     if (Restart(lane)) { Pump(lane); continue; }
+                    ReleaseExtra();
                     controller.error(new Error(`Stahování se zaseklo na bajtu ${delivered}`));
                     return;
                 }
@@ -293,6 +319,7 @@ export function ChunkedStream(
             }
         },
         cancel(reason) {
+            ReleaseExtra();
             for (const lane of lanes) void lane.reader?.cancel(reason).catch(() => undefined);
         },
     });

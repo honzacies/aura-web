@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ChunkedStream } from "./ChunkedStream.js";
+import { ChunkedStream, ExtraLanesInUse } from "./ChunkedStream.js";
 
 /**
  * Falešný googlevideo: umí poslat rozsah celý, nebo se uprostřed zaseknout
@@ -124,6 +124,9 @@ describe("ChunkedStream", () => {
             expect(got.length).toBe(big.length);
             expect(got).toEqual(big);
             expect(stats.peak).toBeGreaterThan(1);
+            // pruhy navíc se musí vrátit do serverového rozpočtu, jinak by po
+            // pár stahováních nezbyl žádný
+            expect(ExtraLanesInUse()).toBe(0);
         } finally {
             await server.stop(true);
         }
