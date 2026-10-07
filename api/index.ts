@@ -5,7 +5,7 @@ import HandleConfirmDownload from "./src/HandleConfirmDownload.js"
 import { SessionManager } from './src/utils/SessionManager.js';
 import { SoundCloud } from './src/sites/SoundCloud/SoundCloudClient.js';
 import { HeroHero } from './src/sites/HeroHero/HeroHeroClient.js';
-import { ACCESS_KEY_HEADER } from './src/utils/AccessKey.js';
+import { ACCESS_KEY_HEADER, RejectIfUnauthorized } from './src/utils/AccessKey.js';
 import { RateLimit } from './src/utils/RateLimit.js';
 import { ToolSuitePost, ToolSuitePreview } from './src/ToolSuitePanel.js';
 
@@ -98,6 +98,37 @@ const streamSchema = {
     },
   },
 }
+
+/**
+ * Výměna sigu, aby šlo dokoukat dlouhé video (sig platí hodinu). Nový dostane
+ * jen ten, kdo předloží živý sig ze stejné IP a jen těsně před vypršením;
+ * starý tím okamžitě umírá. U obsahu za bránou platí i invite kód.
+ */
+server.post('/renew', {
+  schema: {
+    body: {
+      type: 'object',
+      required: ['key'],
+      properties: {
+        key: { type: 'string', maxLength: 128 },
+        accessKey: { type: 'string', maxLength: 256 },
+      },
+    },
+  },
+}, async (request, reply) => {
+  const { key } = request.body as { key: string }
+
+  const session = Sesh.getSession(key)
+  if (!session) return reply.code(404).send({ err: 'error.invalid_sig' })
+
+  const rejected = RejectIfUnauthorized(session.content, request, reply)
+  if (rejected) return rejected
+
+  const next = Sesh.renew(key, request.ip)
+  if (!next) return reply.code(409).send({ err: 'error.sig_not_renewable' })
+
+  return reply.send({ sig: next, expiresIn: Math.floor((Sesh.expiresIn(next) ?? 0) / 1000) })
+})
 
 /** sig -> syrový buffer média */
 server.post('/stream', streamSchema, HandleConfirmDownload)

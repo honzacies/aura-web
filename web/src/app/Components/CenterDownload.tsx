@@ -2,7 +2,7 @@
 import { createPortal } from "react-dom";
 import { Button, CloseButton, FieldError, Form, InputGroup, Spinner, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { PostDownload } from "./api";
+import { PostDownload, WatchSig } from "./api";
 import HeroHeroPost from "./contentTypes/HeroHeroPost";
 import SoundCloudTrack from "./contentTypes/SoundCloudTrack";
 import SoundCloudPlaylist from "./contentTypes/SoundCloudPlaylist";
@@ -67,6 +67,10 @@ export default function CenterDownload() {
                 setError(ERROR_TEXT[json?.err] ?? "Couldn't load this content.");
                 return;
             }
+
+            // Sig platí hodinu; hlídání ho chvíli před koncem vymění za nový.
+
+            WatchSig(json.sig, json.expiresIn);
 
             // Každý obsah dostane vlastní komponentu; sig se předává dál,
             // protože bez něj /stream nic nevydá.

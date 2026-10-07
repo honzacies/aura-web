@@ -5,6 +5,7 @@ import { HasAccessKey, RejectIfUnauthorized } from "./utils/AccessKey.js";
 import { UPSTREAM_FAILED } from "./utils/Upstream.js";
 import { TakeGlobalDownload } from "./utils/RateLimit.js";
 import { ResolveSoundCloudShortlink } from "./sites/SoundCloud/SoundCloudClient.js";
+import { SeshManager } from "../index.js";
 
 /** Tvar hlídá JSON schema v index.ts - sem dorazí jen validní tělo. */
 interface DownloadRequest {
@@ -55,5 +56,14 @@ export default async function HandleDownload(request: FastifyRequest, reply: Fas
         })
     }
 
-    return reply.code(200).send({ identifiedContentType: contentType, response: res, sig: key })
+    // Sig patří té IP, co si ho vyzvedla - jen ona si ho smí vyměnit za nový.
+    SeshManager.claim(key, request.ip)
+
+    return reply.code(200).send({
+        identifiedContentType: contentType,
+        response: res,
+        sig: key,
+        // Kolik sekund sig vydrží; web si podle toho hlídá výměnu (POST /renew).
+        expiresIn: Math.floor((SeshManager.expiresIn(key) ?? 0) / 1000),
+    })
 }

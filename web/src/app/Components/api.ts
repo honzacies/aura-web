@@ -31,18 +31,80 @@ export interface StreamRequest {
     signal?: AbortSignal;
 }
 
+/**
+ * Sig platí hodinu. U dlouhého videa by během koukání odumřel, takže si ho web
+ * chvíli před koncem vymění za nový (`POST /renew`) a dál používá ten čerstvý.
+ * Karty o tom nemusí vědět - `RequestStream` si aktuální sig najde sám.
+ *
+ * Server vymění jen živý sig ze stejné IP a jen těsně před vypršením; starý
+ * tím hned umírá, takže z jednoho nejdou vyrobit dva.
+ */
+const renewed = new Map<string, string>();
+const renewing = new Set<string>();
+
+/** Výměna se spustí minutu před koncem - to už je server ochotný vyměňovat. */
+const RENEW_BEFORE_MS = 60_000;
+
+/** Poslední podoba sigu (řetěz výměn může být dlouhý). */
+export function CurrentSig(sig: string): string {
+    let current = sig;
+    const seen = new Set<string>();
+    for (let next = renewed.get(current); next && !seen.has(current); next = renewed.get(current)) {
+        seen.add(current);
+        current = next;
+    }
+    return current;
+}
+
+async function Renew(original: string) {
+    const current = CurrentSig(original);
+    if (renewing.has(current)) return;
+    renewing.add(current);
+
+    try {
+        const res = await fetch(`${API_BASE}/renew`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...GetAccessKeyHeader() },
+            body: JSON.stringify({ key: current }),
+        });
+        if (!res.ok) return;
+
+        const { sig, expiresIn } = await res.json() as { sig?: string; expiresIn?: number };
+        if (!sig) return;
+
+        renewed.set(current, sig);
+        WatchSig(original, expiresIn);
+    } catch {
+        // Síť zlobí - další pokus nebude, karta si o nový odkaz řekne sama
+    } finally {
+        renewing.delete(current);
+    }
+}
+
+/**
+ * Rozjede hlídání sigu. Volá se po `/download` a po každé výměně; `expiresIn`
+ * je v sekundách, jak ho vrátil server.
+ */
+export function WatchSig(sig: string, expiresIn?: number) {
+    if (!expiresIn || expiresIn <= 0) return;
+    const delay = Math.max(expiresIn * 1000 - RENEW_BEFORE_MS, 1000);
+    // ponytail: časovač se nikde neruší - zavřená karta znamená jedno zbytečné
+    // volání /renew, které server stejně odmítne. Hlídat to by stálo víc kódu.
+    setTimeout(() => { void Renew(sig); }, delay);
+}
+
 export function RequestStream({ signal, ...body }: StreamRequest): Promise<Response> {
     return fetch(`${API_BASE}/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...GetAccessKeyHeader() },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, key: CurrentSig(body.key) }),
         ...(signal ? { signal } : {}),
     });
 }
 
 /** Chybové kódy z /stream -> věta pro uživatele (fronta i přehrávač). */
 const STREAM_ERROR_TEXT: Record<string, string> = {
-    "error.invalid_sig": "This link expired (sessions last 5 minutes) - open it again.",
+    "error.invalid_sig": "This link expired - open it again.",
     "error.invalid_access_key": "HeroHero needs a valid access key - set it in settings.",
     "error.rate_limited": "Too many requests - try again in a minute.",
     "error.internal": "The aura server hit an error.",
