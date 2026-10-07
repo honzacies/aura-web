@@ -121,6 +121,8 @@ export interface HlsPipeParams {
     index?: number | undefined;
     /** Sig požadavku - pod ním se hlásí stav stahování do fronty ve webu. */
     key?: string | undefined;
+    /** S invite kódem se smí stahovat víc proudy, bez něj jedním. */
+    isMember?: boolean | undefined;
 }
 
 /**

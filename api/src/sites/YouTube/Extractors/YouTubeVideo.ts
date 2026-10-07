@@ -1,7 +1,7 @@
 import { FastifyReply } from "fastify";
 import { SeshManager } from "../../../../index.js";
 import { ExtractFailed, type ExtractorResult } from "../../../utils/FetchMetadataBasedOffContentType.js";
-import { ChunkedStream } from "../../../utils/ChunkedStream.js";
+import { ChunkedStream, MEMBER_LANES } from "../../../utils/ChunkedStream.js";
 import { SetStreamStatus } from "../../../utils/StreamStatus.js";
 import { Upstream, UPSTREAM_FAILED } from "../../../utils/Upstream.js";
 import { StreamHeaders } from "../../../utils/HLS.js";
@@ -173,7 +173,7 @@ interface FormatSource {
 }
 
 /** Otevře jednu stopu: bez URL přes SABR, jinak po blocích z podepsané URL. `null` = nejde. */
-async function OpenFormat(src: FormatSource, target: YouTubeFormat, wantsAudio: boolean, sig?: string): Promise<ReadableStream<Uint8Array> | null> {
+async function OpenFormat(src: FormatSource, target: YouTubeFormat, wantsAudio: boolean, sig?: string, isMember?: boolean): Promise<ReadableStream<Uint8Array> | null> {
     // Formát bez URL jde jen přes SABR (YouTube na něj postupně převádí všechno).
     if (!target.url) {
         if (!src.sabr) {
@@ -203,7 +203,8 @@ async function OpenFormat(src: FormatSource, target: YouTubeFormat, wantsAudio: 
         ? (lanes: number, event: "single" | "added" | "backoff") => SetStreamStatus(sig, { lanes, event })
         : undefined;
 
-    return ChunkedStream(url, target.size, Refresh, Report);
+    // Víc proudů jen pro lidi s invite kódem - viz MEMBER_LANES.
+    return ChunkedStream(url, target.size, Refresh, Report, isMember ? MEMBER_LANES : 1);
 }
 
 export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, reply: FastifyReply): Promise<FastifyReply> {
@@ -225,7 +226,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
     if (!target) return reply.code(400).send({ err: "err.youtube_invalid_quality" });
 
     const isMusic = session.content === "YouTubeMusic";
-    let body = await OpenFormat({ videoId: session.videoId, withCookies: session.withCookies === true, isMusic, sabr: session.sabr ?? null, video: videos, audio: audios }, target, wantsAudio, params.key);
+    let body = await OpenFormat({ videoId: session.videoId, withCookies: session.withCookies === true, isMusic, sabr: session.sabr ?? null, video: videos, audio: audios }, target, wantsAudio, params.key, params.isMember);
 
     /**
      * Záloha pro účet s cookies: URL z WEB/YTMUSIC googlevideo u běžných videí
@@ -241,7 +242,7 @@ export async function YouTubeVideoPipe(session: any, params: HlsPipeParams, repl
             const same = pool.find(f => f.itag === target!.itag) ?? pool.find(f => f.codec === target!.codec) ?? pool[0];
             if (same) {
                 target = same;
-                body = await OpenFormat({ videoId: session.videoId, withCookies: false, isMusic, sabr: tv.sabr, video: tv.video, audio: tv.audio }, same, wantsAudio, params.key);
+                body = await OpenFormat({ videoId: session.videoId, withCookies: false, isMusic, sabr: tv.sabr, video: tv.video, audio: tv.audio }, same, wantsAudio, params.key, params.isMember);
             }
         }
     }

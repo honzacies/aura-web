@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ChunkedStream, ExtraLanesInUse } from "./ChunkedStream.js";
+import { ChunkedStream, ExtraLanesInUse, MEMBER_LANES } from "./ChunkedStream.js";
 
 /**
  * Falešný googlevideo: umí poslat rozsah celý, nebo se uprostřed zaseknout
@@ -114,13 +114,27 @@ describe("ChunkedStream", () => {
         }
     });
 
-    it("při čistém toku přidá pruh a pořadí dat se nerozhodí", async () => {
+    it("bez invite kódu zůstane u jednoho proudu", async () => {
+        // 40 MB po 64 kB s prodlevou = trvá to dost dlouho na to, aby se pruh
+        // přidal, kdyby směl; bez `maxLanes` se ale přidat nesmí
+        const big = new Uint8Array(40_000_000).map((_, i) => i % 251);
+        const { server, stats } = ServeSlow(big);
+        try {
+            const got = await Collect(ChunkedStream(server.url.href, big.length));
+            expect(got.length).toBe(big.length);
+            expect(stats.peak).toBe(1);
+        } finally {
+            await server.stop(true);
+        }
+    }, 120_000);
+
+    it("s invite kódem přidá pruh a pořadí dat se nerozhodí", async () => {
         // 40 MB po 64 kB s prodlevou = stahování na víc než tři sekundy,
         // takže se musí stihnout přidat aspoň jeden pruh
         const big = new Uint8Array(40_000_000).map((_, i) => i % 251);
         const { server, stats } = ServeSlow(big);
         try {
-            const got = await Collect(ChunkedStream(server.url.href, big.length));
+            const got = await Collect(ChunkedStream(server.url.href, big.length, undefined, undefined, MEMBER_LANES));
             expect(got.length).toBe(big.length);
             expect(got).toEqual(big);
             expect(stats.peak).toBeGreaterThan(1);

@@ -29,8 +29,11 @@ const STALL_MS = 5_000;
 /** Kolikrát se smí navázat po zaseknutí, než to vzdáme. */
 const MAX_RESUMES = 20;
 
-/** Strop pruhů. Čtyři spojení na jeden soubor už googlevideo nedráždí. */
-const MAX_LANES = 4;
+/**
+ * Strop pruhů pro lidi s invite kódem. Bez kódu se jede **jedním proudem** -
+ * pomaleji, zato se tím nedá zatížit infrastruktura (Honzovo rozhodnutí).
+ */
+export const MEMBER_LANES = 4;
 
 /**
  * Kolik si smí pruh načíst napřed, než počká. Týká se jen pruhů, na které
@@ -97,6 +100,8 @@ export function ChunkedStream(
     refresh?: () => Promise<string | null>,
     /** Hlášení o pruzích pro frontu ve webu (viz StreamStatus.ts). */
     onLanes?: (lanes: number, event: "single" | "added" | "backoff") => void,
+    /** Kolik pruhů si smí vzít. Výchozí jeden = nikdo nic nepřetíží omylem. */
+    maxLanes = 1,
 ): ReadableStream<Uint8Array> {
     let url = initialUrl;
     /** Kolik bajtů už šlo klientovi. */
@@ -166,7 +171,7 @@ export function ChunkedStream(
             return;
         }
 
-        if (wantLanes < MAX_LANES && opened < size && extraLanesInUse < MAX_EXTRA_LANES) {
+        if (wantLanes < maxLanes && opened < size && extraLanesInUse < MAX_EXTRA_LANES) {
             wantLanes++;
             myExtra++;
             extraLanesInUse++;

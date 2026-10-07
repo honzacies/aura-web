@@ -41,6 +41,7 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
         return await HeroHeroPostPipe(Sesh, {
             mode: body.mode,
             key: body.key,
+            isMember: HasAccessKey(request),
             quality: body.quality || "auto",
             index: body.index,
         }, reply)
@@ -51,6 +52,7 @@ export default async function HandleConfirmDownload(request: FastifyRequest, rep
         return await YouTubeVideoPipe(Sesh, {
             mode: body.mode,
             key: body.key,
+            isMember: HasAccessKey(request),
             quality: body.quality || "auto",
             index: body.index,
         }, reply)
